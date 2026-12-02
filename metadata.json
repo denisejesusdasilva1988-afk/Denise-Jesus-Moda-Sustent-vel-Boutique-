@@ -1,0 +1,6 @@
+{
+  "name": "Denise Jesus - Garimpo & Brechó",
+  "description": "Vitrine online de moda sustentável e seminovos da Denise Jesus Garimpo & Brechó (Loja do 10) com gerenciamento em tempo real via Firebase e pedidos pelo WhatsApp.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

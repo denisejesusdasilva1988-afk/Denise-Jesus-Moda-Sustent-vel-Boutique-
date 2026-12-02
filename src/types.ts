@@ -1,0 +1,192 @@
+import { Timestamp } from 'firebase/firestore';
+
+export type PecaCategory =
+  | 'achadinhos'
+  | 'moda-sustentavel'
+  | 'boutique'
+  | 'madureira'
+  | 'kit-4-brinde'
+  | 'vestidos'
+  | 'blusas'
+  | 'destaques';
+
+export type FilterOption = 'todos' | PecaCategory | 'disponiveis';
+
+export interface MediaItem {
+  type: 'image' | 'video';
+  src: string;
+}
+
+export interface Peca {
+  id: string;
+  title: string;
+  size: string;
+  price: string;
+  category: PecaCategory;
+  desc: string;
+  badgeText?: string;
+  sold: boolean;
+  media: MediaItem[];
+  ownerId: string;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export interface LojaConfig {
+  logoUrl: string;
+  updatedBy: string;
+  updatedAt?: Timestamp | null;
+}
+
+export const VITRINE_SLOT_IDS = [
+  'slide_1',
+  'slide_2',
+  'slide_3',
+  'slide_4',
+  'slide_5',
+  'slide_6',
+  'slide_7',
+  'slide_8',
+  'slide_9',
+  'slide_10',
+] as const;
+
+export type VitrineSlotId = (typeof VITRINE_SLOT_IDS)[number];
+
+export interface VitrineSlide {
+  id: VitrineSlotId;
+  imageUrl: string;
+  caption: string;
+  badgeText?: string;
+  sold?: boolean;
+  order: number;
+  visible: boolean;
+  isDefault?: boolean;
+  updatedBy?: string;
+  updatedAt?: Timestamp | null;
+}
+
+const ASSET_BASE = import.meta.env.BASE_URL || '/';
+
+export const DEFAULT_VITRINE_SLIDES: VitrineSlide[] = [
+  {
+    id: 'slide_1',
+    order: 1,
+    visible: true,
+    sold: false,
+    badgeText: '',
+    imageUrl: `${ASSET_BASE}assets/aistudio/1796133793837_b59b3960.jpg`,
+    caption: 'Moda Sustentável e Boutique de Semi-novos · A partir de R$ 10,00',
+    isDefault: true,
+  },
+  {
+    id: 'slide_2',
+    order: 2,
+    visible: true,
+    sold: false,
+    badgeText: '',
+    imageUrl: `${ASSET_BASE}assets/aistudio/1796134183944_894d9af0.jpg`,
+    caption: 'Kit 4 Peças = Leve 1 de Brinde',
+    isDefault: true,
+  },
+  {
+    id: 'slide_3',
+    order: 3,
+    visible: true,
+    sold: false,
+    badgeText: '',
+    imageUrl: `${ASSET_BASE}assets/aistudio/1796133797326_db1a8f7d.jpg`,
+    caption: 'Acompanhe as novidades nas redes · A partir de R$ 10,00',
+    isDefault: true,
+  },
+  {
+    id: 'slide_4',
+    order: 4,
+    visible: true,
+    sold: false,
+    badgeText: '',
+    imageUrl: `${ASSET_BASE}assets/aistudio/1796134189727_1e04dde8.jpg`,
+    caption: 'Madureira · Garimpo & Brechó',
+    isDefault: true,
+  },
+  {
+    id: 'slide_5',
+    order: 5,
+    visible: true,
+    sold: false,
+    badgeText: 'Achadinho Raro',
+    imageUrl: `${ASSET_BASE}assets/aistudio/file_00000000c20c820ea644fca332465fba_620f47d1.png`,
+    caption: 'Bolsa La Spezia em Couro · Apenas R$ 50,00',
+    isDefault: true,
+  },
+];
+
+export const SCHEMA_LIMITS = {
+  TITLE_MAX: 120,
+  SIZE_MAX: 40,
+  PRICE_MAX: 30,
+  DESC_MAX: 300,
+  BADGE_MAX: 40,
+  CAPTION_MAX: 120,
+  MEDIA_MAX_ITEMS: 10,
+  MEDIA_SRC_MAX_CHARS: 450000,
+  LOGO_SRC_MAX_CHARS: 450000,
+  VITRINE_MAX_SLIDES: 10,
+  ALLOWED_CATEGORIES: [
+    'achadinhos',
+    'moda-sustentavel',
+    'boutique',
+    'madureira',
+    'kit-4-brinde',
+    'vestidos',
+    'blusas',
+    'destaques',
+  ] as const,
+};
+
+export const STORE_INFO = {
+  brandName: 'Denise Jesus',
+  brandFull: 'Denise Jesus — Garimpo & Brechó',
+  whatsappNumber: '5521966713263',
+  whatsappDisplay: '(21) 96671-3263',
+  adminEmail: 'denisejesusdasilva1988@gmail.com',
+  defaultLogo: `${ASSET_BASE}src/assets/images/logo_denise_jesus_1796219655404.jpg`,
+};
+
+export const CATEGORY_LABELS: Record<PecaCategory, string> = {
+  achadinhos: 'Achadinhos Raros',
+  'moda-sustentavel': 'Moda Sustentável',
+  boutique: 'Boutique',
+  madureira: 'Madureira',
+  'kit-4-brinde': 'Kit 4 Peças + Brinde',
+  vestidos: 'Vestidos & Macacões',
+  blusas: 'Blusas & Conjuntos',
+  destaques: 'Grife & Especiais',
+};
+
+export const FEATURED_CATEGORIES: {
+  id: PecaCategory;
+  title: string;
+  subtitle: string;
+}[] = [
+  {
+    id: 'moda-sustentavel',
+    title: 'Moda Sustentável',
+    subtitle: 'Peças higienizadas e garimpadas com carinho',
+  },
+  {
+    id: 'boutique',
+    title: 'Boutique',
+    subtitle: 'Seminovos selecionados com caimento impecável',
+  },
+  {
+    id: 'madureira',
+    title: 'Madureira',
+    subtitle: 'Retirada gratuita aos sábados no Vezzo',
+  },
+  {
+    id: 'kit-4-brinde',
+    title: 'Kit 4 Peças + Brinde',
+    subtitle: 'Compre 4 peças e leve 1 peça de brinde',
+  },
+];

@@ -1,0 +1,190 @@
+{
+  "entities": {
+    "Peca": {
+      "title": "Peça do Brechó",
+      "description": "Item de vestuário, bolsa ou achadinho raro cadastrado na vitrine da Denise Jesus Garimpo & Brechó.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Nome da peça"
+        },
+        "size": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Tamanho da peça"
+        },
+        "price": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30,
+          "description": "Preço exibido"
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "vestidos",
+            "blusas",
+            "destaques",
+            "moda-sustentavel",
+            "boutique",
+            "madureira",
+            "kit-4-brinde",
+            "achadinhos"
+          ],
+          "description": "Categoria da vitrine"
+        },
+        "desc": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Descrição curta da peça"
+        },
+        "badgeText": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Texto opcional exibido sobre a imagem do produto (ex: Achadinho Raro)"
+        },
+        "sold": {
+          "type": "boolean",
+          "description": "Indica se a peça já foi vendida"
+        },
+        "media": {
+          "type": "array",
+          "description": "Lista de fotos e/ou vídeo da peça (máximo 10 itens)"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID da administradora que cadastrou a peça"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data/hora de criação no servidor"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data/hora da última atualização no servidor"
+        }
+      },
+      "required": ["title", "size", "price", "category", "desc", "sold", "media", "ownerId", "createdAt", "updatedAt"]
+    },
+    "LojaConfig": {
+      "title": "Configuração da Loja",
+      "description": "Configurações visuais da loja, incluindo a logomarca oficial.",
+      "type": "object",
+      "properties": {
+        "logoUrl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 450000,
+          "description": "URL ou Data URL da logomarca da loja"
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID da administradora que atualizou a logo"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data/hora da atualização no servidor"
+        }
+      },
+      "required": ["logoUrl", "updatedBy", "updatedAt"]
+    },
+    "VitrineSlide": {
+      "title": "Imagem da Vitrine Estática",
+      "description": "Até 10 imagens de destaque, achadinhos raros, novidades ou avisos exibidas no carrossel do topo.",
+      "type": "object",
+      "properties": {
+        "imageUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 450000,
+          "description": "URL ou Data URL da imagem de destaque"
+        },
+        "caption": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Legenda ou aviso opcional da imagem"
+        },
+        "badgeText": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Etiqueta opcional sobre a imagem (ex: Achadinho Raro)"
+        },
+        "sold": {
+          "type": "boolean",
+          "description": "Indica se o item da vitrine já foi vendido"
+        },
+        "order": {
+          "type": "integer",
+          "description": "Posição do slide (1 a 10)"
+        },
+        "visible": {
+          "type": "boolean",
+          "description": "Indica se o slide está ativo na vitrine"
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID da administradora que atualizou a imagem"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data/hora da atualização no servidor"
+        }
+      },
+      "required": ["imageUrl", "caption", "order", "visible", "updatedBy", "updatedAt"]
+    },
+    "AdminUser": {
+      "title": "Administradora",
+      "description": "Registro de administradora autorizada a gerenciar a vitrine.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 120,
+          "description": "E-mail da administradora"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data de criação"
+        }
+      },
+      "required": ["email", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/pecas/{pecaId}": {
+      "schema": { "$ref": "#/entities/Peca" },
+      "description": "Coleção pública de leitura com as peças e achadinhos raros da vitrine; escrita restrita à administradora."
+    },
+    "/config/{configId}": {
+      "schema": { "$ref": "#/entities/LojaConfig" },
+      "description": "Configuração pública da vitrine (ex: /config/loja); escrita restrita à administradora."
+    },
+    "/vitrine/{slideId}": {
+      "schema": { "$ref": "#/entities/VitrineSlide" },
+      "description": "Até 10 slides da vitrine principal (slide_1 a slide_10); leitura pública e escrita restrita à administradora."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Lista de UIDs de administradoras autorizadas; leitura restrita e escrita bloqueada via cliente."
+    }
+  }
+}

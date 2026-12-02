@@ -1,0 +1,196 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Reusable Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        request.auth.token.email == 'denisejesusdasilva1988@gmail.com'
+      );
+    }
+
+    function isValidCategory(cat) {
+      return cat in [
+        'vestidos',
+        'blusas',
+        'destaques',
+        'moda-sustentavel',
+        'boutique',
+        'madureira',
+        'kit-4-brinde',
+        'achadinhos'
+      ];
+    }
+
+    function isValidVitrineSlotId(slideId) {
+      return slideId in [
+        'slide_1',
+        'slide_2',
+        'slide_3',
+        'slide_4',
+        'slide_5',
+        'slide_6',
+        'slide_7',
+        'slide_8',
+        'slide_9',
+        'slide_10'
+      ];
+    }
+
+    // --- Validation Blueprints ---
+    function isValidMediaItem(item) {
+      return item is map
+        && item.keys().hasAll(['type', 'src'])
+        && item.keys().hasOnly(['type', 'src'])
+        && item.type in ['image', 'video']
+        && item.src is string
+        && item.src.size() >= 1
+        && item.src.size() <= 450000;
+    }
+
+    function isValidPeca(data) {
+      return data.keys().hasAll(['title', 'size', 'price', 'category', 'desc', 'sold', 'media', 'ownerId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['title', 'size', 'price', 'category', 'desc', 'badgeText', 'sold', 'media', 'ownerId', 'createdAt', 'updatedAt'])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.size is string && data.size.size() >= 1 && data.size.size() <= 40
+        && data.price is string && data.price.size() >= 1 && data.price.size() <= 30
+        && isValidCategory(data.category)
+        && data.desc is string && data.desc.size() <= 300
+        && (!('badgeText' in data) || (data.badgeText is string && data.badgeText.size() <= 40))
+        && data.sold is bool
+        && data.media is list && data.media.size() >= 1 && data.media.size() <= 10
+        && isValidMediaItem(data.media[0])
+        && (data.media.size() < 2 || isValidMediaItem(data.media[1]))
+        && (data.media.size() < 3 || isValidMediaItem(data.media[2]))
+        && (data.media.size() < 4 || isValidMediaItem(data.media[3]))
+        && (data.media.size() < 5 || isValidMediaItem(data.media[4]))
+        && (data.media.size() < 6 || isValidMediaItem(data.media[5]))
+        && (data.media.size() < 7 || isValidMediaItem(data.media[6]))
+        && (data.media.size() < 8 || isValidMediaItem(data.media[7]))
+        && (data.media.size() < 9 || isValidMediaItem(data.media[8]))
+        && (data.media.size() < 10 || isValidMediaItem(data.media[9]))
+        && isValidId(data.ownerId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLojaConfig(data) {
+      return data.keys().hasAll(['logoUrl', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['logoUrl', 'updatedBy', 'updatedAt'])
+        && data.logoUrl is string && data.logoUrl.size() >= 1 && data.logoUrl.size() <= 450000
+        && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVitrineSlide(data) {
+      return data.keys().hasAll(['imageUrl', 'caption', 'order', 'visible', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['imageUrl', 'caption', 'badgeText', 'sold', 'order', 'visible', 'updatedBy', 'updatedAt'])
+        && data.visible is bool
+        && data.imageUrl is string
+        && (data.visible == false ? data.imageUrl.size() == 0 : (data.imageUrl.size() >= 1 && data.imageUrl.size() <= 450000))
+        && data.caption is string && data.caption.size() <= 120
+        && (!('badgeText' in data) || (data.badgeText is string && data.badgeText.size() <= 40))
+        && (!('sold' in data) || data.sold is bool)
+        && data.order is int && data.order >= 1 && data.order <= 10
+        && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+    match /pecas/{pecaId} {
+      allow get: if isValidId(pecaId);
+      allow list: if isValidCategory(resource.data.category);
+      allow create: if isValidId(pecaId)
+        && isAdmin()
+        && isValidPeca(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(pecaId)
+        && isAdmin()
+        && isValidPeca(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['sold', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'size', 'price', 'category', 'desc', 'badgeText', 'media', 'sold', 'updatedAt'])
+        );
+      allow delete: if isValidId(pecaId) && isAdmin();
+    }
+
+    match /config/{configId} {
+      allow get: if isValidId(configId) && configId == 'loja';
+      allow list: if false;
+      allow create: if isValidId(configId)
+        && configId == 'loja'
+        && isAdmin()
+        && isValidLojaConfig(incoming())
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(configId)
+        && configId == 'loja'
+        && isAdmin()
+        && isValidLojaConfig(incoming())
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['logoUrl', 'updatedBy', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /vitrine/{slideId} {
+      allow get: if isValidId(slideId) && isValidVitrineSlotId(slideId);
+      allow list: if resource.data.order >= 1 && resource.data.order <= 10;
+      allow create: if isValidId(slideId)
+        && isValidVitrineSlotId(slideId)
+        && isAdmin()
+        && isValidVitrineSlide(incoming())
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(slideId)
+        && isValidVitrineSlotId(slideId)
+        && isAdmin()
+        && isValidVitrineSlide(incoming())
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['sold', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['imageUrl', 'caption', 'badgeText', 'sold', 'order', 'visible', 'updatedBy', 'updatedAt'])
+        );
+      allow delete: if isValidId(slideId)
+        && isValidVitrineSlotId(slideId)
+        && isAdmin();
+    }
+
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && isAdmin();
+      allow list, create, update, delete: if false;
+    }
+  }
+}

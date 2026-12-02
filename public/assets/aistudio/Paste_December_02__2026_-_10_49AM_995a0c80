@@ -1,0 +1,908 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Denise Jesus - Garimpo &amp; Brechó | Loja do 10</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --linho: #F7F3EB;
+      --linho-card: #FFFDF9;
+      --linho-escuro: #EAE2D3;
+      --oliva: #3B4A38;
+      --oliva-escuro: #293527;
+      --dourado: #C5A059;
+      --rosa: #F4D0D6;
+      --whats: #25D366;
+      --whats-hover: #1EBE5B;
+      --texto: #2D312B;
+      --texto-suave: #666B62;
+      --borda: #E2D9C8;
+      --sombra: 0 8px 24px rgba(59, 74, 56, 0.08);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      background-color: var(--linho);
+      color: var(--texto);
+      line-height: 1.5;
+      padding-bottom: 90px;
+    }
+
+    h1, h2, h3, .serif { font-family: 'Cormorant Garamond', serif; }
+
+    header {
+      background: var(--linho-card);
+      border-bottom: 1px solid var(--borda);
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      padding: 10px 16px;
+      box-shadow: 0 2px 12px rgba(0,0,0,0.04);
+    }
+
+    .header-inner {
+      max-width: 1120px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .brand-box { display: flex; align-items: center; gap: 12px; }
+
+    .logo-wrap {
+      width: 56px;
+      height: 56px;
+      border-radius: 14px;
+      background: #fff;
+      border: 2px solid var(--rosa);
+      overflow: hidden;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .logo-wrap img { width: 100%; height: 100%; object-fit: contain; }
+
+    .brand-title { font-size: 1.25rem; font-weight: 700; color: var(--oliva); line-height: 1.15; }
+    .brand-sub { font-size: 0.78rem; color: var(--texto-suave); }
+
+    .header-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+    .btn-top {
+      border: 1px solid var(--oliva);
+      background: transparent;
+      color: var(--oliva);
+      padding: 7px 12px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: 0.2s;
+    }
+
+    .btn-top:hover, .btn-top.active { background: var(--oliva); color: #fff; }
+    .admin-only { display: none; }
+    body.admin-mode .admin-only { display: inline-flex; }
+
+    .hero { max-width: 1120px; margin: 18px auto 10px; padding: 0 16px; }
+
+    .hero-card {
+      background: linear-gradient(135deg, var(--linho-card) 0%, #FBF5F6 100%);
+      border: 1px solid var(--borda);
+      border-radius: 22px;
+      padding: 22px 18px;
+      text-align: center;
+      box-shadow: var(--sombra);
+    }
+
+    .hero-logo {
+      width: 136px;
+      height: 136px;
+      margin: 0 auto 12px;
+      border-radius: 22px;
+      background: #fff;
+      border: 3px solid var(--rosa);
+      padding: 4px;
+      box-shadow: 0 6px 18px rgba(0,0,0,0.07);
+    }
+
+    .hero-logo img { width: 100%; height: 100%; object-fit: contain; border-radius: 16px; }
+
+    .badge-10 {
+      display: inline-block;
+      background: var(--oliva);
+      color: #F7E7C4;
+      border: 1px solid var(--dourado);
+      padding: 5px 16px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      margin-bottom: 8px;
+    }
+
+    .hero h1 { font-size: 2rem; color: var(--oliva); margin-bottom: 6px; }
+    .hero p { font-size: 0.92rem; color: var(--texto-suave); max-width: 640px; margin: 0 auto 14px; }
+
+    .promo-strip {
+      display: inline-flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+      background: var(--rosa);
+      color: var(--oliva-escuro);
+      padding: 8px 16px;
+      border-radius: 14px;
+      font-weight: 700;
+      font-size: 0.85rem;
+    }
+
+    .filters {
+      max-width: 1120px;
+      margin: 14px auto;
+      padding: 0 16px;
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .filters::-webkit-scrollbar { display: none; }
+
+    .filter-pill {
+      background: var(--linho-card);
+      border: 1px solid var(--borda);
+      color: var(--texto);
+      padding: 7px 14px;
+      border-radius: 999px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+
+    .filter-pill.active { background: var(--oliva); color: #fff; border-color: var(--oliva); }
+
+    .container { max-width: 1120px; margin: 0 auto; padding: 0 16px; }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 14px;
+    }
+
+    @media (min-width: 768px) { .grid { grid-template-columns: repeat(3, 1fr); gap: 20px; } }
+    @media (min-width: 1024px) { .grid { grid-template-columns: repeat(4, 1fr); } }
+
+    .card {
+      background: var(--linho-card);
+      border: 1px solid var(--borda);
+      border-radius: 18px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      box-shadow: var(--sombra);
+      position: relative;
+    }
+
+    .card.is-sold { opacity: 0.82; }
+
+    .media-box {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 3 / 4;
+      background: var(--linho-escuro);
+      overflow: hidden;
+    }
+
+    .media-box img, .media-box video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .media-nav {
+      position: absolute;
+      top: 50%;
+      transform: translateY(-50%);
+      background: rgba(41, 53, 39, 0.78);
+      color: #fff;
+      border: none;
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      cursor: pointer;
+      font-size: 0.95rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 4;
+    }
+
+    .media-prev { left: 6px; }
+    .media-next { right: 6px; }
+
+    .media-tabs {
+      position: absolute;
+      bottom: 8px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 4px;
+      background: rgba(0, 0, 0, 0.65);
+      padding: 3px 6px;
+      border-radius: 999px;
+      z-index: 4;
+    }
+
+    .media-tab-btn {
+      background: transparent;
+      border: none;
+      color: #ddd;
+      font-size: 0.68rem;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+
+    .media-tab-btn.active { background: #fff; color: var(--oliva-escuro); }
+
+    .tag-size {
+      position: absolute;
+      top: 8px;
+      left: 8px;
+      background: rgba(255, 253, 249, 0.95);
+      color: var(--oliva);
+      border: 1px solid var(--dourado);
+      font-size: 0.72rem;
+      font-weight: 700;
+      padding: 3px 9px;
+      border-radius: 999px;
+      z-index: 3;
+    }
+
+    .sold-overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(41, 53, 39, 0.6);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 5;
+      pointer-events: none;
+    }
+
+    .sold-stamp {
+      background: #B91C1C;
+      color: #fff;
+      font-weight: 800;
+      font-size: 1rem;
+      letter-spacing: 1.5px;
+      padding: 6px 18px;
+      border-radius: 8px;
+      border: 2px solid #fff;
+      transform: rotate(-8deg);
+    }
+
+    .card-body {
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .card-title { font-size: 0.94rem; font-weight: 700; color: var(--oliva-escuro); line-height: 1.25; }
+    .card-desc { font-size: 0.76rem; color: var(--texto-suave); margin-top: 2px; }
+    .card-price { font-size: 1.15rem; font-weight: 800; color: var(--oliva); }
+
+    .btn-whats {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      width: 100%;
+      background: var(--whats);
+      color: #fff;
+      text-decoration: none;
+      font-weight: 700;
+      font-size: 0.8rem;
+      padding: 9px 10px;
+      border-radius: 12px;
+      margin-top: 6px;
+    }
+
+    .btn-whats:hover { background: var(--whats-hover); }
+    .btn-whats.disabled { background: #A3A8A0; pointer-events: none; }
+
+    .admin-bar {
+      display: none;
+      gap: 6px;
+      padding-top: 8px;
+      margin-top: 6px;
+      border-top: 1px dashed var(--borda);
+    }
+
+    body.admin-mode .admin-bar { display: flex; }
+
+    .btn-admin-sold {
+      flex: 1;
+      background: #FEF3C7;
+      color: #92400E;
+      border: 1px solid #F59E0B;
+      border-radius: 8px;
+      padding: 6px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .btn-admin-sold.unmark { background: #DCFCE7; color: #166534; border-color: #22C55E; }
+
+    .btn-admin-del {
+      background: #FEE2E2;
+      color: #991B1B;
+      border: 1px solid #EF4444;
+      border-radius: 8px;
+      padding: 6px 9px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .info-section {
+      margin-top: 28px;
+      background: var(--linho-card);
+      border: 1px solid var(--borda);
+      border-radius: 20px;
+      padding: 20px 18px;
+      box-shadow: var(--sombra);
+    }
+
+    .info-section h2 { font-size: 1.55rem; color: var(--oliva); margin-bottom: 14px; text-align: center; }
+
+    .info-grid { display: grid; grid-template-columns: 1fr; gap: 12px; }
+    @media (min-width: 768px) { .info-grid { grid-template-columns: repeat(2, 1fr); } }
+
+    .info-item {
+      background: var(--linho);
+      border-radius: 14px;
+      padding: 12px 14px;
+      border-left: 4px solid var(--dourado);
+    }
+
+    .info-item strong { display: block; color: var(--oliva); font-size: 0.9rem; margin-bottom: 3px; }
+    .info-item span { font-size: 0.83rem; color: var(--texto-suave); }
+
+    .modal-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.55);
+      z-index: 100;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+
+    .modal-backdrop.open { display: flex; }
+
+    .modal {
+      background: var(--linho-card);
+      border-radius: 20px;
+      max-width: 460px;
+      width: 100%;
+      padding: 20px;
+      max-height: 90vh;
+      overflow-y: auto;
+      border: 1px solid var(--borda);
+    }
+
+    .modal h3 { font-size: 1.45rem; color: var(--oliva); margin-bottom: 12px; }
+
+    .form-group { margin-bottom: 10px; }
+    .form-group label { display: block; font-size: 0.8rem; font-weight: 600; margin-bottom: 4px; color: var(--oliva-escuro); }
+    .form-group input, .form-group select {
+      width: 100%;
+      padding: 9px 11px;
+      border: 1px solid var(--borda);
+      border-radius: 10px;
+      font-family: inherit;
+      font-size: 0.88rem;
+      background: #fff;
+    }
+
+    .modal-actions { display: flex; gap: 8px; margin-top: 14px; }
+
+    .btn-primary {
+      flex: 1;
+      background: var(--oliva);
+      color: #fff;
+      border: none;
+      padding: 10px;
+      border-radius: 10px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .btn-primary:disabled { opacity: 0.6; cursor: wait; }
+
+    .btn-secondary {
+      background: var(--linho-escuro);
+      color: var(--texto);
+      border: none;
+      padding: 10px 14px;
+      border-radius: 10px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .float-whats {
+      position: fixed;
+      bottom: 18px;
+      right: 18px;
+      background: var(--whats);
+      color: #fff;
+      padding: 12px 18px;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: 0.88rem;
+      text-decoration: none;
+      box-shadow: 0 6px 20px rgba(37, 211, 102, 0.38);
+      z-index: 60;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .empty-state {
+      grid-column: 1 / -1;
+      text-align: center;
+      padding: 36px 16px;
+      background: var(--linho-card);
+      border: 1px dashed var(--borda);
+      border-radius: 18px;
+      color: var(--texto-suave);
+    }
+
+    footer { text-align: center; padding: 24px 16px 10px; font-size: 0.8rem; color: var(--texto-suave); }
+  </style>
+</head>
+<body>
+
+  <header>
+    <div class="header-inner">
+      <div class="brand-box">
+        <div class="logo-wrap">
+          <img id="headerLogo" src="964664_2.jpg" alt="Denise Jesus - Garimpo & Brechó" onerror="this.style.opacity='0.25'" />
+        </div>
+        <div>
+          <div class="brand-title serif">Denise Jesus</div>
+          <div class="brand-sub">Garimpo &amp; Brechó • Loja do 10</div>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <button class="btn-top" id="btnToggleAdmin" onclick="handleAdminClick()">
+          🔒 Gerenciar Loja
+        </button>
+        <label class="btn-top admin-only" title="Enviar logo para a nuvem">
+          🖼️ Trocar Logo
+          <input type="file" id="logoInput" accept="image/*" hidden />
+        </label>
+        <button class="btn-top admin-only" onclick="openAddModal()">
+          ➕ Adicionar Peça
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <section class="hero">
+    <div class="hero-card">
+      <div class="hero-logo">
+        <img id="heroLogo" src="964664_2.jpg" alt="Logo Denise Jesus" onerror="this.style.opacity='0.25'" />
+      </div>
+      <div class="badge-10">Loja do 10 • Preço Único</div>
+      <h1>Moda Sustentável &amp; Boutique de Seminovos</h1>
+      <p>Peças selecionadas, higienizadas e cheias de estilo com preço justo. Garanta a sua pelo WhatsApp antes que acabe!</p>
+      <div class="promo-strip">
+        <span>✨ Peças Únicas a R$ 10,00</span>
+        <span>•</span>
+        <span>🎁 Kit 4 Peças = Leve 1 de Brinde!</span>
+      </div>
+    </div>
+  </section>
+
+  <nav class="filters" id="filterBar">
+    <button class="filter-pill active" data-filter="todos">Todas as Peças</button>
+    <button class="filter-pill" data-filter="vestidos">Vestidos &amp; Macacões</button>
+    <button class="filter-pill" data-filter="blusas">Blusas &amp; Conjuntos</button>
+    <button class="filter-pill" data-filter="destaques">Grife &amp; Especiais</button>
+    <button class="filter-pill" data-filter="disponiveis">Só Disponíveis</button>
+  </nav>
+
+  <main class="container">
+    <div class="grid" id="catalogGrid">
+      <div class="empty-state">Carregando vitrine...</div>
+    </div>
+
+    <section class="info-section">
+      <h2>Como Comprar, Retirar e Receber</h2>
+      <div class="info-grid">
+        <div class="info-item">
+          <strong>📍 Retirada em Madureira (Sábados)</strong>
+          <span>Retirada gratuita aos sábados, das 10h às 13h, no estacionamento do Vezzo em Madureira (combinar antes pelo WhatsApp).</span>
+        </div>
+        <div class="info-item">
+          <strong>🛵 Entrega Local no Rio de Janeiro</strong>
+          <span>Enviamos por Moto Entrega, Uber Flash ou 99 Entrega para todo o RJ (taxa consultada na hora pelo CEP).</span>
+        </div>
+        <div class="info-item">
+          <strong>📦 Envio para Todo o Brasil</strong>
+          <span>Despachamos com frete econômico via Super Frete (Correios / transportadoras) com código de rastreio.</span>
+        </div>
+        <div class="info-item">
+          <strong>🛍️ Varejo &amp; Atacado</strong>
+          <span>Compre peças avulsas, aproveite o Kit 4 Peças (leve 5!) ou consulte condições especiais de lotes no atacado.</span>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <strong>Denise Jesus — Garimpo &amp; Brechó</strong><br />
+    WhatsApp: (21) 96671-3263 • Compra Inteligente &amp; Moda Sustentável
+  </footer>
+
+  <a class="float-whats" href="https://wa.me/5521966713263?text=Ol%C3%A1%20Denise!%20Vim%20pela%20vitrine%20do%20brech%C3%B3%20e%20quero%20ver%20as%20pe%C3%A7as%20dispon%C3%ADveis." target="_blank">
+    💬 Falar no WhatsApp
+  </a>
+
+  <!-- Modal Adicionar Peça na Nuvem -->
+  <div class="modal-backdrop" id="addModal">
+    <div class="modal">
+      <h3>Cadastrar Nova Peça na Vitrine</h3>
+      <div class="form-group">
+        <label>Nome da Peça *</label>
+        <input type="text" id="newTitle" placeholder="Ex: Vestido Midi Floral" />
+      </div>
+      <div class="form-group">
+        <label>Tamanho</label>
+        <input type="text" id="newSize" placeholder="Ex: Tam. M ou G" />
+      </div>
+      <div class="form-group">
+        <label>Preço</label>
+        <input type="text" id="newPrice" value="R$ 10,00" />
+      </div>
+      <div class="form-group">
+        <label>Categoria</label>
+        <select id="newCat">
+          <option value="vestidos">Vestidos &amp; Macacões</option>
+          <option value="blusas">Blusas &amp; Conjuntos</option>
+          <option value="destaques">Grife &amp; Especiais</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>Descrição curta (opcional)</label>
+        <input type="text" id="newDesc" placeholder="Ex: Tecido leve, como novo" />
+      </div>
+      <div class="form-group">
+        <label>Fotos da Peça (pode selecionar várias de uma vez) *</label>
+        <input type="file" id="newPhotos" accept="image/*" multiple />
+      </div>
+      <div class="form-group">
+        <label>Vídeo da Peça (opcional)</label>
+        <input type="file" id="newVideo" accept="video/*" />
+      </div>
+      <div class="modal-actions">
+        <button class="btn-secondary" onclick="closeAddModal()">Cancelar</button>
+        <button class="btn-primary" id="btnSaveItem" onclick="saveNewItem()">Publicar Agora</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Firebase SDK -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import {
+      getFirestore, collection, addDoc, getDocs, doc, updateDoc, deleteDoc, setDoc, getDoc, query, orderBy, serverTimestamp
+    } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+    import {
+      getStorage, ref, uploadBytes, getDownloadURL
+    } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
+
+    // ============================================================
+    // 1. COLE AQUI AS CHAVES DO SEU PROJETO FIREBASE:
+    // ============================================================
+    const firebaseConfig = {
+      apiKey: "COLE_SUA_API_KEY_AQUI",
+      authDomain: "SEU_PROJETO.firebaseapp.com",
+      projectId: "SEU_PROJETO",
+      storageBucket: "SEU_PROJETO.appspot.com",
+      messagingSenderId: "000000000000",
+      appId: "1:000000000000:web:000000000000"
+    };
+
+    // 2. SENHA PARA VOCÊ LIBERAR OS BOTÕES DE GERENCIAR NA PÁGINA:
+    const SENHA_ADMIN = "1234";
+    const WHATSAPP_NUMBER = "5521966713263";
+
+    const app = initializeApp(firebaseConfig);
+    const db = getFirestore(app);
+    const storage = getStorage(app);
+
+    let items = [];
+    let currentFilter = "todos";
+    let slideIndex = {};
+    let isAdmin = false;
+
+    async function loadLogo() {
+      try {
+        const snap = await getDoc(doc(db, "config", "loja"));
+        if (snap.exists() && snap.data().logoUrl) {
+          document.getElementById("headerLogo").src = snap.data().logoUrl;
+          document.getElementById("heroLogo").src = snap.data().logoUrl;
+        }
+      } catch (e) {
+        console.warn("Usando logo local padrão:", e);
+      }
+    }
+
+    async function loadItems() {
+      const grid = document.getElementById("catalogGrid");
+      try {
+        const q = query(collection(db, "pecas"), orderBy("createdAt", "desc"));
+        const snap = await getDocs(q);
+        items = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        renderCatalog();
+      } catch (e) {
+        console.error(e);
+        grid.innerHTML = `<div class="empty-state">Conecte as chaves do seu Firebase no código para sincronizar suas peças na nuvem.</div>`;
+      }
+    }
+
+    function renderCatalog() {
+      const grid = document.getElementById("catalogGrid");
+      grid.innerHTML = "";
+
+      const filtered = items.filter(item => {
+        if (currentFilter === "todos") return true;
+        if (currentFilter === "disponiveis") return !item.sold;
+        return item.category === currentFilter;
+      });
+
+      if (filtered.length === 0) {
+        grid.innerHTML = `<div class="empty-state">Nenhuma peça cadastrada aqui ainda. Clique em <strong>🔒 Gerenciar Loja</strong> e depois em <strong>➕ Adicionar Peça</strong> para subir suas fotos e vídeos direto do celular!</div>`;
+        return;
+      }
+
+      filtered.forEach(item => {
+        const mediaList = item.media && item.media.length ? item.media : [{ type: "image", src: "964664_2.jpg" }];
+        if (slideIndex[item.id] === undefined) slideIndex[item.id] = 0;
+        const idx = slideIndex[item.id] % mediaList.length;
+        const currentMedia = mediaList[idx];
+
+        const msg = encodeURIComponent(
+          `Olá Denise! Tenho interesse na peça: *${item.title}* (${item.size}) - ${item.price}. Ainda está disponível?`
+        );
+        const waLink = `https://wa.me/${WHATSAPP_NUMBER}?text=${msg}`;
+
+        const card = document.createElement("article");
+        card.className = `card ${item.sold ? "is-sold" : ""}`;
+
+        const mediaHtml = currentMedia.type === "video"
+          ? `<video src="${currentMedia.src}" controls playsinline preload="metadata"></video>`
+          : `<img src="${currentMedia.src}" alt="${item.title}" loading="lazy" />`;
+
+        const firstPhotoIdx = mediaList.findIndex(m => m.type === "image");
+        const firstVideoIdx = mediaList.findIndex(m => m.type === "video");
+
+        const navHtml = mediaList.length > 1
+          ? `
+            <button class="media-nav media-prev" onclick="window.changeSlide('${item.id}', -1)" aria-label="Anterior">‹</button>
+            <button class="media-nav media-next" onclick="window.changeSlide('${item.id}', 1)" aria-label="Próximo">›</button>
+            <div class="media-tabs">
+              ${firstPhotoIdx !== -1 ? `<button class="media-tab-btn ${currentMedia.type === 'image' ? 'active' : ''}" onclick="window.goToSlide('${item.id}', ${firstPhotoIdx})">📷 Foto</button>` : ""}
+              ${firstVideoIdx !== -1 ? `<button class="media-tab-btn ${currentMedia.type === 'video' ? 'active' : ''}" onclick="window.goToSlide('${item.id}', ${firstVideoIdx})">▶ Vídeo</button>` : ""}
+            </div>
+          `
+          : "";
+
+        card.innerHTML = `
+          <div class="media-box">
+            <span class="tag-size">${item.size}</span>
+            ${mediaHtml}
+            ${navHtml}
+            ${item.sold ? `<div class="sold-overlay"><span class="sold-stamp">VENDIDO</span></div>` : ""}
+          </div>
+          <div class="card-body">
+            <div>
+              <h3 class="card-title">${item.title}</h3>
+              <p class="card-desc">${item.desc || ""}</p>
+            </div>
+            <div>
+              <div class="card-price">${item.price}</div>
+              <a class="btn-whats ${item.sold ? "disabled" : ""}" href="${waLink}" target="_blank">
+                ${item.sold ? "Peça Vendida" : "💬 Comprar no WhatsApp"}
+              </a>
+              <div class="admin-bar">
+                <button class="btn-admin-sold ${item.sold ? "unmark" : ""}" onclick="window.toggleSold('${item.id}', ${!item.sold})">
+                  ${item.sold ? "↩ Disponível" : "✓ Marcar Vendido"}
+                </button>
+                <button class="btn-admin-del" onclick="window.deleteItem('${item.id}')">
+                  🗑️ Excluir
+                </button>
+              </div>
+            </div>
+          </div>
+        `;
+        grid.appendChild(card);
+      });
+    }
+
+    window.changeSlide = (id, step) => {
+      const item = items.find(x => x.id === id);
+      if (!item || !item.media) return;
+      const total = item.media.length;
+      slideIndex[id] = ((slideIndex[id] || 0) + step + total) % total;
+      renderCatalog();
+    };
+
+    window.goToSlide = (id, index) => {
+      slideIndex[id] = index;
+      renderCatalog();
+    };
+
+    window.handleAdminClick = () => {
+      if (isAdmin) {
+        isAdmin = false;
+        document.body.classList.remove("admin-mode");
+        document.getElementById("btnToggleAdmin").classList.remove("active");
+        document.getElementById("btnToggleAdmin").textContent = "🔒 Gerenciar Loja";
+        return;
+      }
+      const pwd = prompt("Digite a senha de administradora da loja:");
+      if (pwd === SENHA_ADMIN) {
+        isAdmin = true;
+        document.body.classList.add("admin-mode");
+        document.getElementById("btnToggleAdmin").classList.add("active");
+        document.getElementById("btnToggleAdmin").textContent = "🔓 Sair do Gerenciar";
+      } else if (pwd !== null) {
+        alert("Senha incorreta.");
+      }
+    };
+
+    window.openAddModal = () => document.getElementById("addModal").classList.add("open");
+    window.closeAddModal = () => document.getElementById("addModal").classList.remove("open");
+
+    async function uploadFileToStorage(file, folder) {
+      const cleanName = `${Date.now()}_${file.name.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
+      const storageRef = ref(storage, `${folder}/${cleanName}`);
+      await uploadBytes(storageRef, file);
+      return await getDownloadURL(storageRef);
+    }
+
+    window.saveNewItem = async () => {
+      const title = document.getElementById("newTitle").value.trim();
+      const size = document.getElementById("newSize").value.trim() || "Tamanho Único";
+      const price = document.getElementById("newPrice").value.trim() || "R$ 10,00";
+      const category = document.getElementById("newCat").value;
+      const desc = document.getElementById("newDesc").value.trim();
+      const photoFiles = document.getElementById("newPhotos").files;
+      const videoFile = document.getElementById("newVideo").files[0];
+
+      if (!title) {
+        alert("Informe o nome da peça.");
+        return;
+      }
+      if (!photoFiles || photoFiles.length === 0) {
+        alert("Selecione pelo menos uma foto da peça para ficar na capa.");
+        return;
+      }
+
+      const btn = document.getElementById("btnSaveItem");
+      btn.disabled = true;
+      btn.textContent = "Enviando para a vitrine...";
+
+      try {
+        const media = [];
+        for (const file of photoFiles) {
+          const url = await uploadFileToStorage(file, "fotos");
+          media.push({ type: "image", src: url });
+        }
+        if (videoFile) {
+          const videoUrl = await uploadFileToStorage(videoFile, "videos");
+          media.push({ type: "video", src: videoUrl });
+        }
+
+        await addDoc(collection(db, "pecas"), {
+          title,
+          size,
+          price,
+          category,
+          desc,
+          sold: false,
+          media,
+          createdAt: serverTimestamp()
+        });
+
+        document.getElementById("newTitle").value = "";
+        document.getElementById("newSize").value = "";
+        document.getElementById("newDesc").value = "";
+        document.getElementById("newPhotos").value = "";
+        document.getElementById("newVideo").value = "";
+        window.closeAddModal();
+        await loadItems();
+      } catch (e) {
+        console.error(e);
+        alert("Erro ao salvar na nuvem. Verifique se o Firebase Storage e o Firestore estão ativados.");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Publicar Agora";
+      }
+    };
+
+    window.toggleSold = async (id, newSoldState) => {
+      try {
+        await updateDoc(doc(db, "pecas", id), { sold: newSoldState });
+        await loadItems();
+      } catch (e) {
+        alert("Erro ao atualizar status.");
+      }
+    };
+
+    window.deleteItem = async (id) => {
+      const item = items.find(x => x.id === id);
+      if (!item) return;
+      if (!confirm(`Tem certeza que deseja excluir "${item.title}"?`)) return;
+      try {
+        await deleteDoc(doc(db, "pecas", id));
+        await loadItems();
+      } catch (e) {
+        alert("Erro ao excluir peça.");
+      }
+    };
+
+    document.getElementById("logoInput").addEventListener("change", async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      try {
+        const logoUrl = await uploadFileToStorage(file, "logo");
+        await setDoc(doc(db, "config", "loja"), { logoUrl }, { merge: true });
+        document.getElementById("headerLogo").src = logoUrl;
+        document.getElementById("heroLogo").src = logoUrl;
+        alert("Logo atualizada para todas as clientes!");
+      } catch (err) {
+        alert("Erro ao enviar a logo.");
+      }
+    });
+
+    document.querySelectorAll(".filter-pill").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".filter-pill").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        currentFilter = btn.dataset.filter;
+        renderCatalog();
+      });
+    });
+
+    loadLogo();
+    loadItems();
+  </script>
+</body>
+</html>
