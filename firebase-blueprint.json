@@ -55,6 +55,10 @@
           "type": "array",
           "description": "Lista de fotos e/ou vídeo da peça (máximo 10 itens)"
         },
+        "parts": {
+          "type": "array",
+          "description": "Lista opcional de partes quando a peça for um conjunto (máximo 8 partes: parte de cima, parte de baixo, calçado, acessórios, etc., com preço e status vendido individual)"
+        },
         "ownerId": {
           "type": "string",
           "minLength": 1,

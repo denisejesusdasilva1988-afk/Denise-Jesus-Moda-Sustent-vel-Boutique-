@@ -1,4 +1,4 @@
-import { SCHEMA_LIMITS } from '../types';
+import { Peca, PecaPart, SCHEMA_LIMITS } from '../types';
 
 export async function compressImageToDataUrl(
   file: File,
@@ -107,4 +107,66 @@ export function isValidMediaUrl(url: string): boolean {
 
 export function buildWhatsAppLink(phone: string, message: string): string {
   return `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
+}
+
+export function parseBrlPrice(value: string): number | null {
+  if (!value) return null;
+  const cleaned = value.replace(/[^\d.,]/g, '').trim();
+  if (!cleaned) return null;
+  // Handle Brazilian formatting like "1.250,50" or "25,00" or "25.00"
+  let normalized = cleaned;
+  if (cleaned.includes(',') && cleaned.includes('.')) {
+    normalized = cleaned.replace(/\./g, '').replace(',', '.');
+  } else if (cleaned.includes(',')) {
+    normalized = cleaned.replace(',', '.');
+  }
+  const num = Number.parseFloat(normalized);
+  return Number.isFinite(num) && num >= 0 ? num : null;
+}
+
+export function formatBrlPrice(value: number): string {
+  return value.toLocaleString('pt-BR', {
+    style: 'currency',
+    currency: 'BRL',
+  });
+}
+
+export function sumPartsPrice(parts: PecaPart[]): string | null {
+  if (parts.length === 0) return null;
+  let total = 0;
+  for (const part of parts) {
+    const parsed = parseBrlPrice(part.price);
+    if (parsed === null) return null;
+    total += parsed;
+  }
+  return formatBrlPrice(total);
+}
+
+export function getPecaAvailability(item: Peca) {
+  const parts = Array.isArray(item.parts) ? item.parts : [];
+  const isSet = parts.length > 0;
+  if (!isSet) {
+    return {
+      isSet: false,
+      parts: [] as PecaPart[],
+      availableParts: [] as PecaPart[],
+      soldParts: [] as PecaPart[],
+      isFullySold: item.sold,
+      isPartiallySold: false,
+    };
+  }
+
+  const availableParts = parts.filter((p) => !p.sold);
+  const soldParts = parts.filter((p) => p.sold);
+  const isFullySold = item.sold || availableParts.length === 0;
+  const isPartiallySold = !isFullySold && soldParts.length > 0;
+
+  return {
+    isSet: true,
+    parts,
+    availableParts,
+    soldParts,
+    isFullySold,
+    isPartiallySold,
+  };
 }

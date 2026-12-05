@@ -1,28 +1,73 @@
-import React, { useEffect, useState } from 'react';
-import { Check, ChevronLeft, ChevronRight, MessageCircle, ShoppingBag, X } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Layers,
+  MessageCircle,
+  RotateCcw,
+  ShoppingBag,
+  X,
+} from 'lucide-react';
 import { CATEGORY_LABELS, Peca, STORE_INFO } from '../types';
-import { buildWhatsAppLink } from '../utils/media';
+import { buildWhatsAppLink, getPecaAvailability, sumPartsPrice } from '../utils/media';
 
 interface ProductDetailModalProps {
   item: Peca | null;
+  isAdminMode: boolean;
   inBag: boolean;
+  initialSelectedPartIds?: string[];
   onClose: () => void;
-  onToggleBag: (item: Peca) => void;
+  onSaveBagSelection: (item: Peca, selectedPartIds?: string[]) => void;
+  onRemoveFromBag: (pecaId: string) => void;
+  onTogglePartSold: (item: Peca, partId: string) => void;
 }
 
 export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
   item,
+  isAdminMode,
   inBag,
+  initialSelectedPartIds,
   onClose,
-  onToggleBag,
+  onSaveBagSelection,
+  onRemoveFromBag,
+  onTogglePartSold,
 }) => {
   const [idx, setIdx] = useState(0);
+  const [buyMode, setBuyMode] = useState<'full' | 'parts'>('full');
+  const [selectedPartIds, setSelectedPartIds] = useState<string[]>([]);
 
   useEffect(() => {
     setIdx(0);
-  }, [item?.id]);
+    if (!item) return;
+    const availability = getPecaAvailability(item);
+    if (availability.isSet) {
+      if (initialSelectedPartIds && initialSelectedPartIds.length > 0) {
+        const validIds = initialSelectedPartIds.filter((id) =>
+          availability.availableParts.some((p) => p.id === id),
+        );
+        if (validIds.length > 0 && validIds.length < availability.parts.length) {
+          setBuyMode('parts');
+          setSelectedPartIds(validIds);
+          return;
+        }
+      }
+      if (availability.isPartiallySold) {
+        setBuyMode('parts');
+        setSelectedPartIds(availability.availableParts.map((p) => p.id));
+      } else {
+        setBuyMode('full');
+        setSelectedPartIds(availability.availableParts.map((p) => p.id));
+      }
+    } else {
+      setBuyMode('full');
+      setSelectedPartIds([]);
+    }
+  }, [item, initialSelectedPartIds]);
 
-  if (!item) return null;
+  const availability = useMemo(() => (item ? getPecaAvailability(item) : null), [item]);
+
+  if (!item || !availability) return null;
 
   const mediaList =
     item.media && item.media.length > 0
@@ -32,10 +77,62 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
   const safeIdx = idx % mediaList.length;
   const current = mediaList[safeIdx];
 
-  const waLink = buildWhatsAppLink(
-    STORE_INFO.whatsappNumber,
-    `Olá Denise! Tenho interesse na peça: *${item.title}* (${item.size}) - ${item.price}. Ainda está disponível?`,
-  );
+  const chosenParts = availability.availableParts.filter((p) => selectedPartIds.includes(p.id));
+  const chosenPartsSum = sumPartsPrice(chosenParts);
+  const remainingPartsSum = sumPartsPrice(availability.availableParts);
+
+  const togglePartSelection = (partId: string) => {
+    setSelectedPartIds((prev) =>
+      prev.includes(partId) ? prev.filter((id) => id !== partId) : [...prev, partId],
+    );
+  };
+
+  const canBuySelection =
+    !availability.isFullySold &&
+    (!availability.isSet || buyMode === 'full' || chosenParts.length > 0);
+
+  const waMessage = (() => {
+    if (!availability.isSet) {
+      return `Olá Denise! Tenho interesse na peça: *${item.title}* (${item.size}) - ${item.price}. Ainda está disponível?`;
+    }
+    if (buyMode === 'full' && !availability.isPartiallySold) {
+      const allLines = availability.availableParts
+        .map((p) => `- ${p.name}${p.size ? ` (${p.size})` : ''}`)
+        .join('\n');
+      return `Olá Denise! Tenho interesse no *CONJUNTO COMPLETO*: *${item.title}* (${item.size}) — *${item.price}*.\n\nInclui:\n${allLines}\n\nAinda está disponível?`;
+    }
+    const partsLines = chosenParts
+      .map((p) => `- ${p.name}${p.size ? ` (${p.size})` : ''} — ${p.price}`)
+      .join('\n');
+    return `Olá Denise! Do conjunto *${item.title}*, quero levar apenas as partes:\n${partsLines}${
+      chosenPartsSum ? `\nSubtotal: *${chosenPartsSum}*` : ''
+    }\n\nAinda estão disponíveis?`;
+  })();
+
+  const waLink = buildWhatsAppLink(STORE_INFO.whatsappNumber, waMessage);
+
+  const handleBagAction = () => {
+    if (!availability.isSet) {
+      if (inBag) {
+        onRemoveFromBag(item.id);
+      } else {
+        onSaveBagSelection(item);
+      }
+      return;
+    }
+
+    if (buyMode === 'full' && !availability.isPartiallySold) {
+      onSaveBagSelection(item);
+      return;
+    }
+
+    if (chosenParts.length > 0) {
+      onSaveBagSelection(
+        item,
+        chosenParts.map((p) => p.id),
+      );
+    }
+  };
 
   return (
     <div
@@ -92,7 +189,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
             </>
           )}
 
-          {item.sold && (
+          {availability.isFullySold && (
             <div className="absolute inset-0 bg-[#293527]/55 flex items-center justify-center pointer-events-none">
               <span className="bg-[#991B1B] text-white font-bold text-base tracking-[0.16em] px-5 py-2 rounded-lg border-2 border-white -rotate-6">
                 VENDIDO
@@ -120,51 +217,233 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
 
             <h2
               id="detail-modal-title"
-              className="font-serif text-2xl sm:text-3xl font-bold text-[#293527] text-balance mb-3"
+              className="font-serif text-2xl sm:text-3xl font-bold text-[#293527] text-balance mb-2"
             >
               {item.title}
             </h2>
 
-            <div className="text-2xl font-bold text-[#3B4A38] tabular-nums mb-4">{item.price}</div>
+            {!availability.isSet ? (
+              <div className="text-2xl font-bold text-[#3B4A38] tabular-nums mb-4">{item.price}</div>
+            ) : (
+              <div className="mb-4">
+                <p className="text-xs font-semibold text-[#666B62]">
+                  {availability.isPartiallySold
+                    ? 'Valor das partes ainda disponíveis:'
+                    : 'Valor do conjunto completo:'}
+                </p>
+                <div className="text-2xl font-bold text-[#3B4A38] tabular-nums">
+                  {buyMode === 'parts' && chosenPartsSum
+                    ? chosenPartsSum
+                    : remainingPartsSum || item.price}
+                </div>
+              </div>
+            )}
 
             {item.desc ? (
-              <p className="text-sm text-[#666B62] leading-relaxed mb-5">{item.desc}</p>
+              <p className="text-sm text-[#666B62] leading-relaxed mb-4">{item.desc}</p>
             ) : (
-              <p className="text-sm text-[#666B62] leading-relaxed mb-5">
+              <p className="text-sm text-[#666B62] leading-relaxed mb-4">
                 Peça única higienizada e selecionada pela curadoria Denise Jesus.
               </p>
             )}
 
+            {/* Set Purchase Selector: Completo vs Partes Separadas */}
+            {availability.isSet && (
+              <div className="bg-[#F7F3EB] border border-[#E2D9C8] rounded-xl p-3.5 mb-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-[#293527] flex items-center gap-1.5">
+                    <Layers className="w-3.5 h-3.5 text-[#3B4A38]" aria-hidden="true" />
+                    <span>Como deseja comprar?</span>
+                  </span>
+                  <span className="text-[11px] font-semibold text-[#666B62] tabular-nums">
+                    {availability.availableParts.length}/{availability.parts.length} disponíveis
+                  </span>
+                </div>
+
+                {!availability.isFullySold && !availability.isPartiallySold && (
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBuyMode('full');
+                        setSelectedPartIds(availability.availableParts.map((p) => p.id));
+                      }}
+                      className={`py-2 px-2.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                        buyMode === 'full'
+                          ? 'bg-[#3B4A38] border-[#3B4A38] text-white'
+                          : 'bg-white border-[#E2D9C8] text-[#293527] hover:bg-[#EAE2D3]'
+                      }`}
+                    >
+                      Conjunto Completo
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setBuyMode('parts')}
+                      className={`py-2 px-2.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                        buyMode === 'parts'
+                          ? 'bg-[#3B4A38] border-[#3B4A38] text-white'
+                          : 'bg-white border-[#E2D9C8] text-[#293527] hover:bg-[#EAE2D3]'
+                      }`}
+                    >
+                      Escolher Partes
+                    </button>
+                  </div>
+                )}
+
+                <div className="space-y-2">
+                  {availability.parts.map((part) => {
+                    const isChecked =
+                      !part.sold &&
+                      (buyMode === 'full' ? true : selectedPartIds.includes(part.id));
+
+                    return (
+                      <div
+                        key={part.id}
+                        className={`flex items-center justify-between gap-2 p-2.5 rounded-lg border transition-colors ${
+                          part.sold
+                            ? 'bg-[#EAE2D3]/60 border-[#E2D9C8] opacity-75'
+                            : isChecked
+                              ? 'bg-white border-[#3B4A38]'
+                              : 'bg-white/75 border-[#E2D9C8]'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          disabled={part.sold || (buyMode === 'full' && !availability.isPartiallySold)}
+                          onClick={() => togglePartSelection(part.id)}
+                          className="flex-1 flex items-center gap-2.5 text-left min-w-0 cursor-pointer disabled:cursor-default"
+                        >
+                          <span
+                            className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 ${
+                              part.sold
+                                ? 'bg-[#E2D9C8] border-[#C7BDA9]'
+                                : isChecked
+                                  ? 'bg-[#3B4A38] border-[#3B4A38] text-white'
+                                  : 'bg-white border-[#3B4A38]'
+                            }`}
+                          >
+                            {isChecked && <Check className="w-3 h-3" aria-hidden="true" />}
+                          </span>
+                          <div className="min-w-0">
+                            <p
+                              className={`text-xs font-semibold truncate ${
+                                part.sold ? 'line-through text-[#666B62]' : 'text-[#293527]'
+                              }`}
+                            >
+                              {part.name}
+                            </p>
+                            {part.size && (
+                              <p className="text-[11px] text-[#666B62]">Tam. {part.size}</p>
+                            )}
+                          </div>
+                        </button>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          {part.sold ? (
+                            <span className="px-2 py-0.5 rounded bg-[#FEE2E2] text-[#991B1B] text-[10px] font-bold uppercase">
+                              Vendido
+                            </span>
+                          ) : (
+                            <span className="text-xs font-bold text-[#3B4A38] tabular-nums">
+                              {part.price}
+                            </span>
+                          )}
+
+                          {isAdminMode && (
+                            <button
+                              type="button"
+                              onClick={() => onTogglePartSold(item, part.id)}
+                              className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[10px] font-bold border cursor-pointer ${
+                                part.sold
+                                  ? 'bg-[#DCFCE7] text-[#166534] border-[#22C55E]'
+                                  : 'bg-[#FEF3C7] text-[#92400E] border-[#F59E0B]'
+                              }`}
+                            >
+                              {part.sold ? (
+                                <>
+                                  <RotateCcw className="w-2.5 h-2.5" aria-hidden="true" />
+                                  <span>Reabrir</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Check className="w-2.5 h-2.5" aria-hidden="true" />
+                                  <span>Vender</span>
+                                </>
+                              )}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {buyMode === 'parts' && !availability.isFullySold && (
+                  <p className="text-[11px] text-[#3B4A38] font-medium">
+                    {chosenParts.length === 0
+                      ? 'Toque nas partes acima que deseja levar.'
+                      : `${chosenParts.length} ${
+                          chosenParts.length === 1 ? 'parte selecionada' : 'partes selecionadas'
+                        }${chosenPartsSum ? ` · Total: ${chosenPartsSum}` : ''}`}
+                  </p>
+                )}
+              </div>
+            )}
+
             <div className="bg-[#F7F3EB] border border-[#E2D9C8] rounded-xl p-3.5 text-xs text-[#666B62] space-y-1">
               <p className="font-semibold text-[#293527]">
-                Disponibilidade: {item.sold ? 'Peça já vendida' : 'Disponível para reserva'}
+                Disponibilidade:{' '}
+                {availability.isFullySold
+                  ? 'Peça já vendida'
+                  : availability.isPartiallySold
+                    ? 'Partes restantes disponíveis'
+                    : 'Disponível para reserva'}
               </p>
               <p>Kit 4 Peças = Leve 1 de Brinde · Retirada em Madureira ou envio para todo Brasil.</p>
             </div>
           </div>
 
-          {!item.sold && (
+          {!availability.isFullySold && (
             <div className="space-y-2.5">
-              <a
-                href={waLink}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="w-full inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-[#25D366] text-white text-sm font-semibold hover:bg-[#1EBE5B] transition-colors"
-              >
-                <MessageCircle className="w-4 h-4" aria-hidden="true" />
-                <span>Comprar no WhatsApp</span>
-              </a>
+              {canBuySelection ? (
+                <a
+                  href={waLink}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-[#25D366] text-white text-sm font-semibold hover:bg-[#1EBE5B] transition-colors"
+                >
+                  <MessageCircle className="w-4 h-4" aria-hidden="true" />
+                  <span>
+                    {availability.isSet
+                      ? buyMode === 'full' && !availability.isPartiallySold
+                        ? 'Comprar Conjunto Completo no WhatsApp'
+                        : `Comprar ${chosenParts.length} ${
+                            chosenParts.length === 1 ? 'Parte' : 'Partes'
+                          } no WhatsApp`
+                      : 'Comprar no WhatsApp'}
+                  </span>
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  disabled
+                  className="w-full py-3 px-4 rounded-xl bg-[#EAE2D3] text-[#666B62] text-sm font-semibold cursor-not-allowed"
+                >
+                  Selecione pelo menos 1 parte acima
+                </button>
+              )}
 
               <button
                 type="button"
-                onClick={() => onToggleBag(item)}
-                className={`w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border text-sm font-semibold transition-colors cursor-pointer ${
-                  inBag
+                disabled={!canBuySelection}
+                onClick={handleBagAction}
+                className={`w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border text-sm font-semibold transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                  inBag && !availability.isSet
                     ? 'bg-[#3B4A38] border-[#3B4A38] text-white'
                     : 'bg-[#FFFDF9] border-[#3B4A38] text-[#3B4A38] hover:bg-[#F7F3EB]'
                 }`}
               >
-                {inBag ? (
+                {inBag && !availability.isSet ? (
                   <>
                     <Check className="w-4 h-4" aria-hidden="true" />
                     <span>Na Sacola (Remover)</span>
@@ -172,10 +451,28 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                 ) : (
                   <>
                     <ShoppingBag className="w-4 h-4" aria-hidden="true" />
-                    <span>Adicionar à Sacola (Kit 4+1)</span>
+                    <span>
+                      {availability.isSet
+                        ? inBag
+                          ? 'Atualizar Partes na Sacola'
+                          : buyMode === 'full' && !availability.isPartiallySold
+                            ? 'Adicionar Conjunto Completo à Sacola'
+                            : 'Adicionar Partes Escolhidas à Sacola'
+                        : 'Adicionar à Sacola (Kit 4+1)'}
+                    </span>
                   </>
                 )}
               </button>
+
+              {inBag && availability.isSet && (
+                <button
+                  type="button"
+                  onClick={() => onRemoveFromBag(item.id)}
+                  className="w-full py-1.5 text-xs font-semibold text-[#991B1B] hover:underline cursor-pointer"
+                >
+                  Remover conjunto da sacola
+                </button>
+              )}
             </div>
           )}
         </div>

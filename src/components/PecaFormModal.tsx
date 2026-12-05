@@ -1,16 +1,30 @@
-import React, { useEffect, useState } from 'react';
-import { ImagePlus, Link as LinkIcon, Tag, Trash2, Video, X } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Check,
+  ImagePlus,
+  Layers,
+  Link as LinkIcon,
+  Plus,
+  RotateCcw,
+  Tag,
+  Trash2,
+  Video,
+  X,
+} from 'lucide-react';
 import {
   CATEGORY_LABELS,
   MediaItem,
+  PART_PRESET_SUGGESTIONS,
   Peca,
   PecaCategory,
+  PecaPart,
   SCHEMA_LIMITS,
 } from '../types';
 import {
   compressImageToDataUrl,
   isValidMediaUrl,
   readSmallVideoAsDataUrl,
+  sumPartsPrice,
 } from '../utils/media';
 
 interface PecaFormModalProps {
@@ -27,8 +41,13 @@ interface PecaFormModalProps {
     desc: string;
     badgeText: string;
     media: MediaItem[];
+    parts: PecaPart[];
+    sold: boolean;
   }) => Promise<void>;
 }
+
+const createPartId = (index: number) =>
+  `parte_${Date.now()}_${index}_${Math.random().toString(36).slice(2, 6)}`;
 
 export const PecaFormModal: React.FC<PecaFormModalProps> = ({
   isOpen,
@@ -45,6 +64,8 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
   const [desc, setDesc] = useState('');
   const [badgeText, setBadgeText] = useState('');
   const [media, setMedia] = useState<MediaItem[]>([]);
+  const [isSetMode, setIsSetMode] = useState(false);
+  const [parts, setParts] = useState<PecaPart[]>([]);
   const [videoUrlInput, setVideoUrlInput] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isProcessingMedia, setIsProcessingMedia] = useState(false);
@@ -53,6 +74,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     if (editingItem) {
+      const existingParts = Array.isArray(editingItem.parts) ? editingItem.parts : [];
       setTitle(editingItem.title);
       setSize(editingItem.size);
       setPrice(editingItem.price);
@@ -60,6 +82,8 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
       setDesc(editingItem.desc || '');
       setBadgeText(editingItem.badgeText || '');
       setMedia(editingItem.media || []);
+      setIsSetMode(existingParts.length > 0);
+      setParts(existingParts.map((p) => ({ ...p })));
     } else {
       setTitle('');
       setSize('');
@@ -68,12 +92,56 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
       setDesc('');
       setBadgeText(defaultBadgeText);
       setMedia([]);
+      setIsSetMode(false);
+      setParts([]);
     }
     setVideoUrlInput('');
     setErrorMsg(null);
   }, [isOpen, editingItem, defaultCategory, defaultBadgeText]);
 
+  const partsTotalPrice = useMemo(() => sumPartsPrice(parts), [parts]);
+
   if (!isOpen) return null;
+
+  const handleEnableSetMode = () => {
+    setIsSetMode(true);
+    setParts((prev) => {
+      if (prev.length > 0) return prev;
+      return [
+        { id: createPartId(0), name: 'Parte de cima', size: '', price: 'R$ 15,00', sold: false },
+        { id: createPartId(1), name: 'Parte de baixo', size: '', price: 'R$ 15,00', sold: false },
+      ];
+    });
+    if (category === 'vestidos') {
+      setCategory('blusas');
+    }
+  };
+
+  const handleAddPart = (presetName = '') => {
+    if (parts.length >= SCHEMA_LIMITS.PARTS_MAX_ITEMS) {
+      setErrorMsg(`Máximo de ${SCHEMA_LIMITS.PARTS_MAX_ITEMS} partes por conjunto.`);
+      return;
+    }
+    setErrorMsg(null);
+    setParts((prev) => [
+      ...prev,
+      {
+        id: createPartId(prev.length),
+        name: presetName,
+        size: '',
+        price: 'R$ 10,00',
+        sold: false,
+      },
+    ]);
+  };
+
+  const handleUpdatePart = (index: number, patch: Partial<PecaPart>) => {
+    setParts((prev) => prev.map((p, idx) => (idx === index ? { ...p, ...patch } : p)));
+  };
+
+  const handleRemovePart = (index: number) => {
+    setParts((prev) => prev.filter((_, idx) => idx !== index));
+  };
 
   const handlePhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
@@ -159,21 +227,44 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
     const cleanBadge = badgeText.trim().slice(0, SCHEMA_LIMITS.BADGE_MAX);
 
     if (!cleanTitle) {
-      setErrorMsg('Informe o nome da peça.');
+      setErrorMsg('Informe o nome da peça ou conjunto.');
       return;
     }
     if (media.length === 0) {
-      setErrorMsg('Selecione pelo menos uma foto da peça para ficar na capa.');
+      setErrorMsg('Selecione pelo menos uma foto para ficar na capa.');
       return;
     }
 
-    const totalSize = JSON.stringify(media).length;
+    let finalParts: PecaPart[] = [];
+    if (isSetMode) {
+      finalParts = parts
+        .map((p, idx) => ({
+          id: /^[a-zA-Z0-9_-]+$/.test(p.id) ? p.id.slice(0, 64) : createPartId(idx),
+          name: p.name.trim().slice(0, SCHEMA_LIMITS.PART_NAME_MAX),
+          size: (p.size || '').trim().slice(0, SCHEMA_LIMITS.PART_SIZE_MAX),
+          price: (p.price.trim() || 'R$ 10,00').slice(0, SCHEMA_LIMITS.PART_PRICE_MAX),
+          sold: Boolean(p.sold),
+        }))
+        .filter((p) => p.name.length > 0);
+
+      if (finalParts.length < 2) {
+        setErrorMsg(
+          'No modo Conjunto, preencha o nome de pelo menos 2 partes (ou mude para Peça Única).',
+        );
+        return;
+      }
+    }
+
+    const totalSize = JSON.stringify({ media, parts: finalParts }).length;
     if (totalSize > 940000) {
       setErrorMsg(
         'As imagens juntas ficaram muito grandes para um único anúncio. Remova uma foto e tente novamente.',
       );
       return;
     }
+
+    const nextSold =
+      finalParts.length > 0 ? finalParts.every((p) => p.sold) : editingItem ? editingItem.sold : false;
 
     setErrorMsg(null);
     setIsSaving(true);
@@ -186,6 +277,8 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
         desc: cleanDesc,
         badgeText: cleanBadge,
         media,
+        parts: finalParts,
+        sold: nextSold,
       });
       onClose();
     } catch (err) {
@@ -206,7 +299,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
       aria-modal="true"
       aria-labelledby="peca-modal-title"
     >
-      <div className="bg-[#FFFDF9] border border-[#E2D9C8] rounded-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-6">
+      <div className="bg-[#FFFDF9] border border-[#E2D9C8] rounded-2xl max-w-xl w-full max-h-[90vh] overflow-y-auto p-5 sm:p-6">
         <div className="flex items-center justify-between gap-4 mb-5">
           <h3 id="peca-modal-title" className="font-serif text-2xl font-bold text-[#3B4A38]">
             {editingItem ? 'Editar Peça da Vitrine' : 'Cadastrar Nova Peça'}
@@ -222,9 +315,41 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
+          {/* Tipo de Anúncio: Peça Única vs Conjunto */}
+          <div className="bg-[#F7F3EB] border border-[#E2D9C8] rounded-xl p-3">
+            <p className="text-xs font-semibold text-[#293527] mb-2 flex items-center gap-1.5">
+              <Layers className="w-3.5 h-3.5 text-[#3B4A38]" aria-hidden="true" />
+              <span>Tipo de Anúncio</span>
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setIsSetMode(false)}
+                className={`py-2 px-3 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                  !isSetMode
+                    ? 'bg-[#3B4A38] border-[#3B4A38] text-white'
+                    : 'bg-white border-[#E2D9C8] text-[#293527] hover:bg-[#EAE2D3]'
+                }`}
+              >
+                Peça Única
+              </button>
+              <button
+                type="button"
+                onClick={handleEnableSetMode}
+                className={`py-2 px-3 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                  isSetMode
+                    ? 'bg-[#3B4A38] border-[#3B4A38] text-white'
+                    : 'bg-white border-[#E2D9C8] text-[#293527] hover:bg-[#EAE2D3]'
+                }`}
+              >
+                Conjunto (2, 3+ partes)
+              </button>
+            </div>
+          </div>
+
           <div>
             <label htmlFor="peca-title" className="block text-xs font-semibold text-[#293527] mb-1.5">
-              Nome da Peça *
+              {isSetMode ? 'Nome do Conjunto / Look Completo *' : 'Nome da Peça *'}
             </label>
             <input
               id="peca-title"
@@ -232,7 +357,11 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
               maxLength={SCHEMA_LIMITS.TITLE_MAX}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="Ex: Bolsa La Spezia em Couro ou Vestido Midi"
+              placeholder={
+                isSetMode
+                  ? 'Ex: Look Verão (Blusa + Saia + Sandália + Bolsa)'
+                  : 'Ex: Bolsa La Spezia em Couro ou Vestido Midi'
+              }
               className="w-full px-3.5 py-2.5 rounded-xl border border-[#E2D9C8] bg-white text-sm text-[#2D312B] focus:outline-none focus:border-[#3B4A38]"
               required
             />
@@ -241,7 +370,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label htmlFor="peca-size" className="block text-xs font-semibold text-[#293527] mb-1.5">
-                Tamanho
+                {isSetMode ? 'Tamanhos (Resumo)' : 'Tamanho'}
               </label>
               <input
                 id="peca-size"
@@ -249,14 +378,14 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
                 maxLength={SCHEMA_LIMITS.SIZE_MAX}
                 value={size}
                 onChange={(e) => setSize(e.target.value)}
-                placeholder="Ex: Tam. M ou Único"
+                placeholder={isSetMode ? 'Ex: Roupas M · Sapato 37' : 'Ex: Tam. M ou Único'}
                 className="w-full px-3.5 py-2.5 rounded-xl border border-[#E2D9C8] bg-white text-sm text-[#2D312B] focus:outline-none focus:border-[#3B4A38]"
               />
             </div>
 
             <div>
               <label htmlFor="peca-price" className="block text-xs font-semibold text-[#293527] mb-1.5">
-                Preço
+                {isSetMode ? 'Preço Conjunto Completo' : 'Preço'}
               </label>
               <input
                 id="peca-price"
@@ -268,6 +397,134 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
               />
             </div>
           </div>
+
+          {/* Partes do Conjunto */}
+          {isSetMode && (
+            <div className="bg-[#F7F3EB] border border-[#C5A059] rounded-xl p-3.5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-bold text-[#293527]">
+                    Partes do Conjunto ({parts.length}/{SCHEMA_LIMITS.PARTS_MAX_ITEMS})
+                  </p>
+                  <p className="text-[11px] text-[#666B62]">
+                    A cliente pode comprar o conjunto todo ou escolher só as partes que quiser.
+                  </p>
+                </div>
+                {partsTotalPrice && (
+                  <button
+                    type="button"
+                    onClick={() => setPrice(partsTotalPrice)}
+                    className="text-[11px] font-semibold text-[#3B4A38] underline hover:text-[#293527] cursor-pointer"
+                  >
+                    Usar soma ({partsTotalPrice}) no preço total
+                  </button>
+                )}
+              </div>
+
+              {/* Quick preset buttons */}
+              <div className="flex flex-wrap gap-1.5">
+                {PART_PRESET_SUGGESTIONS.map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => handleAddPart(preset)}
+                    disabled={parts.length >= SCHEMA_LIMITS.PARTS_MAX_ITEMS}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-[#E2D9C8] text-[11px] font-semibold text-[#3B4A38] hover:bg-[#EAE2D3] disabled:opacity-50 cursor-pointer"
+                  >
+                    <Plus className="w-3 h-3" aria-hidden="true" />
+                    <span>{preset}</span>
+                  </button>
+                ))}
+              </div>
+
+              {/* Editable parts list */}
+              <div className="space-y-2.5">
+                {parts.map((part, idx) => (
+                  <div
+                    key={part.id}
+                    className={`rounded-xl border p-2.5 space-y-2 ${
+                      part.sold
+                        ? 'bg-[#FEE2E2]/45 border-[#FCA5A5]'
+                        : 'bg-white border-[#E2D9C8]'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        maxLength={SCHEMA_LIMITS.PART_NAME_MAX}
+                        value={part.name}
+                        onChange={(e) => handleUpdatePart(idx, { name: e.target.value })}
+                        placeholder={`Parte ${idx + 1} (ex: Parte de cima, Sandália...)`}
+                        aria-label={`Nome da parte ${idx + 1}`}
+                        className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs text-[#2D312B] focus:outline-none focus:border-[#3B4A38]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleUpdatePart(idx, { sold: !part.sold })}
+                        className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-semibold border cursor-pointer shrink-0 ${
+                          part.sold
+                            ? 'bg-[#991B1B] text-white border-[#991B1B]'
+                            : 'bg-[#FEF3C7] text-[#92400E] border-[#F59E0B] hover:bg-[#FDE68A]'
+                        }`}
+                        title={part.sold ? 'Reativar esta parte' : 'Marcar só esta parte como vendida'}
+                      >
+                        {part.sold ? (
+                          <>
+                            <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                            <span>Vendido</span>
+                          </>
+                        ) : (
+                          <>
+                            <Check className="w-3 h-3" aria-hidden="true" />
+                            <span>Disponível</span>
+                          </>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleRemovePart(idx)}
+                        aria-label={`Remover parte ${idx + 1}`}
+                        className="p-1.5 rounded-lg text-[#991B1B] hover:bg-[#FEE2E2] cursor-pointer shrink-0"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        maxLength={SCHEMA_LIMITS.PART_SIZE_MAX}
+                        value={part.size || ''}
+                        onChange={(e) => handleUpdatePart(idx, { size: e.target.value })}
+                        placeholder="Tam. (ex: M, 37, Único)"
+                        aria-label={`Tamanho da parte ${idx + 1}`}
+                        className="px-2.5 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs text-[#2D312B] focus:outline-none focus:border-[#3B4A38]"
+                      />
+                      <input
+                        type="text"
+                        maxLength={SCHEMA_LIMITS.PART_PRICE_MAX}
+                        value={part.price}
+                        onChange={(e) => handleUpdatePart(idx, { price: e.target.value })}
+                        placeholder="Preço (ex: R$ 20,00)"
+                        aria-label={`Preço da parte ${idx + 1}`}
+                        className="px-2.5 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs text-[#2D312B] tabular-nums focus:outline-none focus:border-[#3B4A38]"
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => handleAddPart('')}
+                disabled={parts.length >= SCHEMA_LIMITS.PARTS_MAX_ITEMS}
+                className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg border border-dashed border-[#3B4A38] bg-white text-xs font-semibold text-[#3B4A38] hover:bg-[#EAE2D3] disabled:opacity-50 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Adicionar Outra Parte</span>
+              </button>
+            </div>
+          )}
 
           <div>
             <label htmlFor="peca-category" className="block text-xs font-semibold text-[#293527] mb-1.5">
@@ -298,7 +555,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
                 maxLength={SCHEMA_LIMITS.BADGE_MAX}
                 value={badgeText}
                 onChange={(e) => setBadgeText(e.target.value)}
-                placeholder="Ex: Achadinho Raro"
+                placeholder={isSetMode ? 'Ex: Conjunto Completo ou Peças Avulsas' : 'Ex: Achadinho Raro'}
                 className="flex-1 px-3.5 py-2.5 rounded-xl border border-[#E2D9C8] bg-white text-sm text-[#2D312B] focus:outline-none focus:border-[#3B4A38]"
               />
               <button
@@ -328,7 +585,11 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
               maxLength={SCHEMA_LIMITS.DESC_MAX}
               value={desc}
               onChange={(e) => setDesc(e.target.value)}
-              placeholder="Ex: Couro legítimo, estado impecável, comparativo de preço"
+              placeholder={
+                isSetMode
+                  ? 'Ex: Pode levar o look completo ou escolher as partes separadas.'
+                  : 'Ex: Couro legítimo, estado impecável, comparativo de preço'
+              }
               className="w-full px-3.5 py-2.5 rounded-xl border border-[#E2D9C8] bg-white text-sm text-[#2D312B] focus:outline-none focus:border-[#3B4A38] resize-none"
             />
           </div>

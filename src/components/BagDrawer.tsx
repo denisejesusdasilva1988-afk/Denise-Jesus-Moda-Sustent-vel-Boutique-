@@ -1,13 +1,23 @@
 import React from 'react';
 import { Gift, MessageCircle, Trash2, X } from 'lucide-react';
-import { Peca, STORE_INFO } from '../types';
+import { Peca, PecaPart, STORE_INFO } from '../types';
 import { buildWhatsAppLink } from '../utils/media';
+
+export interface ResolvedBagItem {
+  peca: Peca;
+  isSet: boolean;
+  isFullSet: boolean;
+  selectedParts: PecaPart[];
+  displaySize: string;
+  displayPrice: string;
+  pieceCount: number;
+}
 
 interface BagDrawerProps {
   isOpen: boolean;
-  items: Peca[];
+  items: ResolvedBagItem[];
   onClose: () => void;
-  onRemoveItem: (id: string) => void;
+  onRemoveItem: (pecaId: string) => void;
   onClearBag: () => void;
 }
 
@@ -20,15 +30,28 @@ export const BagDrawer: React.FC<BagDrawerProps> = ({
 }) => {
   if (!isOpen) return null;
 
-  const remainingForGift = Math.max(0, 4 - items.length);
-  const giftEarned = items.length >= 4;
+  const totalPieces = items.reduce((acc, entry) => acc + entry.pieceCount, 0);
+  const remainingForGift = Math.max(0, 4 - totalPieces);
+  const giftEarned = totalPieces >= 4;
 
   const lines = items
-    .map((p, idx) => `${idx + 1}. ${p.title} (${p.size}) — ${p.price}`)
+    .map((entry, idx) => {
+      if (entry.isSet) {
+        if (entry.isFullSet) {
+          const partsNames = entry.selectedParts.map((p) => p.name).join(', ');
+          return `${idx + 1}. CONJUNTO COMPLETO: ${entry.peca.title} (${entry.displaySize}) — ${entry.displayPrice} [Inclui: ${partsNames}]`;
+        }
+        const partList = entry.selectedParts
+          .map((p) => `${p.name}${p.size ? ` (${p.size})` : ''} - ${p.price}`)
+          .join('; ');
+        return `${idx + 1}. PARTES DO CONJUNTO ${entry.peca.title}: ${partList}`;
+      }
+      return `${idx + 1}. ${entry.peca.title} (${entry.displaySize}) — ${entry.displayPrice}`;
+    })
     .join('\n');
 
   const message = giftEarned
-    ? `Olá Denise! Separei ${items.length} peças na vitrine (com direito ao Kit 4 Peças = Leve 1 de Brinde!):\n\n${lines}\n\nAinda estão disponíveis?`
+    ? `Olá Denise! Separei ${totalPieces} peças na vitrine (com direito ao Kit 4 Peças = Leve 1 de Brinde!):\n\n${lines}\n\nAinda estão disponíveis?`
     : `Olá Denise! Gostaria de reservar estas peças da vitrine:\n\n${lines}\n\nAinda estão disponíveis?`;
 
   const waLink = buildWhatsAppLink(STORE_INFO.whatsappNumber, message);
@@ -51,7 +74,7 @@ export const BagDrawer: React.FC<BagDrawerProps> = ({
               Minha Sacola
             </h3>
             <p className="text-xs text-[#666B62] tabular-nums">
-              {items.length} {items.length === 1 ? 'peça selecionada' : 'peças selecionadas'}
+              {totalPieces} {totalPieces === 1 ? 'peça selecionada' : 'peças selecionadas'}
             </p>
           </div>
           <button
@@ -70,7 +93,7 @@ export const BagDrawer: React.FC<BagDrawerProps> = ({
           <div>
             {giftEarned ? (
               <p className="font-semibold text-[#3B4A38]">
-                Você completou 4 peças e garantiu 1 peça de brinde do Kit 4+1!
+                Você completou {totalPieces} peças e garantiu 1 peça de brinde do Kit 4+1!
               </p>
             ) : (
               <p>
@@ -89,29 +112,49 @@ export const BagDrawer: React.FC<BagDrawerProps> = ({
               Sua sacola está vazia. Escolha suas peças na vitrine para montar seu pedido.
             </div>
           ) : (
-            items.map((item) => {
-              const thumb = item.media?.find((m) => m.type === 'image')?.src || STORE_INFO.defaultLogo;
+            items.map((entry) => {
+              const thumb =
+                entry.peca.media?.find((m) => m.type === 'image')?.src || STORE_INFO.defaultLogo;
               return (
                 <div
-                  key={item.id}
-                  className="flex items-center gap-3 p-2.5 rounded-xl bg-[#F7F3EB] border border-[#E2D9C8]"
+                  key={entry.peca.id}
+                  className="flex items-start gap-3 p-2.5 rounded-xl bg-[#F7F3EB] border border-[#E2D9C8]"
                 >
                   <img
                     src={thumb}
-                    alt={item.title}
+                    alt={entry.peca.title}
                     referrerPolicy="no-referrer"
                     className="w-14 h-16 rounded-lg object-cover bg-[#EAE2D3] shrink-0"
                   />
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-semibold text-[#293527] truncate">{item.title}</p>
-                    <p className="text-xs text-[#666B62]">
-                      {item.size} · <span className="font-semibold text-[#3B4A38] tabular-nums">{item.price}</span>
+                    <p className="text-sm font-semibold text-[#293527] truncate">
+                      {entry.peca.title}
                     </p>
+                    <p className="text-xs text-[#666B62]">
+                      {entry.displaySize} ·{' '}
+                      <span className="font-semibold text-[#3B4A38] tabular-nums">
+                        {entry.displayPrice}
+                      </span>
+                    </p>
+                    {entry.isSet && (
+                      <p className="text-[11px] text-[#3B4A38] mt-1 leading-snug">
+                        {entry.isFullSet ? (
+                          <span className="font-semibold">
+                            Conjunto completo ({entry.selectedParts.length} partes)
+                          </span>
+                        ) : (
+                          <span>
+                            Partes:{' '}
+                            {entry.selectedParts.map((p) => `${p.name} (${p.price})`).join(', ')}
+                          </span>
+                        )}
+                      </p>
+                    )}
                   </div>
                   <button
                     type="button"
-                    onClick={() => onRemoveItem(item.id)}
-                    aria-label={`Remover ${item.title}`}
+                    onClick={() => onRemoveItem(entry.peca.id)}
+                    aria-label={`Remover ${entry.peca.title}`}
                     className="p-2 rounded-lg text-[#991B1B] hover:bg-[#FEE2E2] cursor-pointer"
                   >
                     <Trash2 className="w-4 h-4" aria-hidden="true" />

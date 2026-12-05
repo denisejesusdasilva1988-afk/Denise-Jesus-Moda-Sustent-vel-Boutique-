@@ -74,9 +74,33 @@ service cloud.firestore {
         && item.src.size() <= 450000;
     }
 
+    function isValidPecaPart(part) {
+      return part is map
+        && part.keys().hasAll(['id', 'name', 'price', 'sold'])
+        && part.keys().hasOnly(['id', 'name', 'size', 'price', 'sold'])
+        && isValidId(part.id)
+        && part.name is string && part.name.size() >= 1 && part.name.size() <= 80
+        && (!('size' in part) || (part.size is string && part.size.size() <= 30))
+        && part.price is string && part.price.size() >= 1 && part.price.size() <= 30
+        && part.sold is bool;
+    }
+
+    function isValidPartsList(parts) {
+      return parts is list
+        && parts.size() <= 8
+        && (parts.size() < 1 || isValidPecaPart(parts[0]))
+        && (parts.size() < 2 || isValidPecaPart(parts[1]))
+        && (parts.size() < 3 || isValidPecaPart(parts[2]))
+        && (parts.size() < 4 || isValidPecaPart(parts[3]))
+        && (parts.size() < 5 || isValidPecaPart(parts[4]))
+        && (parts.size() < 6 || isValidPecaPart(parts[5]))
+        && (parts.size() < 7 || isValidPecaPart(parts[6]))
+        && (parts.size() < 8 || isValidPecaPart(parts[7]));
+    }
+
     function isValidPeca(data) {
       return data.keys().hasAll(['title', 'size', 'price', 'category', 'desc', 'sold', 'media', 'ownerId', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['title', 'size', 'price', 'category', 'desc', 'badgeText', 'sold', 'media', 'ownerId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['title', 'size', 'price', 'category', 'desc', 'badgeText', 'sold', 'media', 'parts', 'ownerId', 'createdAt', 'updatedAt'])
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
         && data.size is string && data.size.size() >= 1 && data.size.size() <= 40
         && data.price is string && data.price.size() >= 1 && data.price.size() <= 30
@@ -95,6 +119,7 @@ service cloud.firestore {
         && (data.media.size() < 8 || isValidMediaItem(data.media[7]))
         && (data.media.size() < 9 || isValidMediaItem(data.media[8]))
         && (data.media.size() < 10 || isValidMediaItem(data.media[9]))
+        && (!('parts' in data) || isValidPartsList(data.parts))
         && isValidId(data.ownerId)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -140,7 +165,8 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           incoming().diff(existing()).affectedKeys().hasOnly(['sold', 'updatedAt']) ||
-          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'size', 'price', 'category', 'desc', 'badgeText', 'media', 'sold', 'updatedAt'])
+          incoming().diff(existing()).affectedKeys().hasOnly(['parts', 'sold', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'size', 'price', 'category', 'desc', 'badgeText', 'media', 'parts', 'sold', 'updatedAt'])
         );
       allow delete: if isValidId(pecaId) && isAdmin();
     }

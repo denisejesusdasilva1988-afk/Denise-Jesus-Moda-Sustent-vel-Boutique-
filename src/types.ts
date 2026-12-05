@@ -17,6 +17,14 @@ export interface MediaItem {
   src: string;
 }
 
+export interface PecaPart {
+  id: string;
+  name: string;
+  size?: string;
+  price: string;
+  sold: boolean;
+}
+
 export interface Peca {
   id: string;
   title: string;
@@ -27,9 +35,15 @@ export interface Peca {
   badgeText?: string;
   sold: boolean;
   media: MediaItem[];
+  parts?: PecaPart[];
   ownerId: string;
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
+}
+
+export interface BagSelection {
+  pecaId: string;
+  selectedPartIds?: string[];
 }
 
 export interface LojaConfig {
@@ -132,6 +146,10 @@ export const SCHEMA_LIMITS = {
   MEDIA_SRC_MAX_CHARS: 450000,
   LOGO_SRC_MAX_CHARS: 450000,
   VITRINE_MAX_SLIDES: 10,
+  PARTS_MAX_ITEMS: 8,
+  PART_NAME_MAX: 80,
+  PART_SIZE_MAX: 30,
+  PART_PRICE_MAX: 30,
   ALLOWED_CATEGORIES: [
     'achadinhos',
     'moda-sustentavel',
@@ -143,6 +161,15 @@ export const SCHEMA_LIMITS = {
     'destaques',
   ] as const,
 };
+
+export const PART_PRESET_SUGGESTIONS = [
+  'Parte de cima',
+  'Parte de baixo',
+  'Sandália / Sapato',
+  'Acessórios',
+  'Bolsa',
+  'Terceira peça / Casaco',
+] as const;
 
 export const STORE_INFO = {
   brandName: 'Denise Jesus',

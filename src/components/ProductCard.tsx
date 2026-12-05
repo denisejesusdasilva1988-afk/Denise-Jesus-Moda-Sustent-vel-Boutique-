@@ -3,6 +3,7 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  Layers,
   MessageCircle,
   Pencil,
   RotateCcw,
@@ -10,7 +11,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { CATEGORY_LABELS, Peca, STORE_INFO } from '../types';
-import { buildWhatsAppLink } from '../utils/media';
+import { buildWhatsAppLink, getPecaAvailability, sumPartsPrice } from '../utils/media';
 
 interface ProductCardProps {
   item: Peca;
@@ -19,6 +20,7 @@ interface ProductCardProps {
   onToggleBag: (item: Peca) => void;
   onOpenDetail: (item: Peca) => void;
   onToggleSold: (item: Peca) => void;
+  onTogglePartSold: (item: Peca, partId: string) => void;
   onEdit: (item: Peca) => void;
   onRequestDelete: (item: Peca) => void;
 }
@@ -30,6 +32,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   onToggleBag,
   onOpenDetail,
   onToggleSold,
+  onTogglePartSold,
   onEdit,
   onRequestDelete,
 }) => {
@@ -47,15 +50,25 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   const firstPhotoIdx = mediaList.findIndex((m) => m.type === 'image');
   const firstVideoIdx = mediaList.findIndex((m) => m.type === 'video');
 
-  const waLink = buildWhatsAppLink(
-    STORE_INFO.whatsappNumber,
-    `Olá Denise! Tenho interesse na peça: *${item.title}* (${item.size}) - ${item.price}. Ainda está disponível?`,
-  );
+  const availability = getPecaAvailability(item);
+  const remainingPartsSum = availability.isPartiallySold
+    ? sumPartsPrice(availability.availableParts)
+    : null;
+
+  const waMessage = availability.isSet
+    ? availability.isPartiallySold
+      ? `Olá Denise! Do conjunto *${item.title}*, tenho interesse nas partes disponíveis (${availability.availableParts
+          .map((p) => `${p.name} - ${p.price}`)
+          .join(', ')}). Ainda estão disponíveis?`
+      : `Olá Denise! Tenho interesse no CONJUNTO COMPLETO *${item.title}* (${item.size}) - ${item.price}. Ainda está disponível?`
+    : `Olá Denise! Tenho interesse na peça: *${item.title}* (${item.size}) - ${item.price}. Ainda está disponível?`;
+
+  const waLink = buildWhatsAppLink(STORE_INFO.whatsappNumber, waMessage);
 
   return (
     <article
       className={`bg-[#FFFDF9] border border-[#E2D9C8] rounded-2xl overflow-hidden flex flex-col transition-transform duration-200 hover:-translate-y-0.5 ${
-        item.sold ? 'opacity-85' : ''
+        availability.isFullySold ? 'opacity-85' : ''
       }`}
     >
       {/* Media Box */}
@@ -98,6 +111,17 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           </span>
         )}
 
+        {availability.isSet && !availability.isFullySold && (
+          <span className="absolute bottom-2.5 left-2.5 z-10 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#FFFDF9]/95 text-[#293527] border border-[#E2D9C8] text-[10px] font-bold pointer-events-none">
+            <Layers className="w-3 h-3 text-[#3B4A38]" aria-hidden="true" />
+            <span>
+              {availability.isPartiallySold
+                ? `Conjunto · ${availability.availableParts.length}/${availability.parts.length} disp.`
+                : `Conjunto · ${availability.parts.length} partes`}
+            </span>
+          </span>
+        )}
+
         {mediaList.length > 1 && (
           <>
             <span className="absolute top-2.5 right-2.5 z-10 px-2 py-0.5 rounded-md bg-black/65 text-white text-[10px] font-semibold tabular-nums pointer-events-none">
@@ -128,7 +152,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             </button>
 
             {firstPhotoIdx !== -1 && firstVideoIdx !== -1 && (
-              <div className="absolute bottom-2.5 left-1/2 -translate-x-1/2 flex items-center gap-1 bg-black/70 p-1 rounded-lg z-10">
+              <div className="absolute bottom-2.5 right-2.5 flex items-center gap-1 bg-black/70 p-1 rounded-lg z-10">
                 <button
                   type="button"
                   onClick={(e) => {
@@ -162,7 +186,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           </>
         )}
 
-        {item.sold && (
+        {availability.isFullySold && (
           <div className="absolute inset-0 bg-[#293527]/55 flex items-center justify-center pointer-events-none z-20">
             <span className="bg-[#991B1B] text-white font-bold text-sm tracking-[0.16em] px-4 py-1.5 rounded-lg border-2 border-white -rotate-6">
               VENDIDO
@@ -191,44 +215,116 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           {item.desc && (
             <p className="text-xs text-[#666B62] mt-1 line-clamp-2 leading-relaxed">{item.desc}</p>
           )}
+
+          {/* Set Parts Summary */}
+          {availability.isSet && (
+            <div className="mt-2.5 bg-[#F7F3EB] border border-[#E2D9C8] rounded-xl p-2 space-y-1">
+              {availability.parts.map((part) => (
+                <div
+                  key={part.id}
+                  className="flex items-center justify-between gap-1.5 text-[11px] leading-tight"
+                >
+                  <span
+                    className={`truncate ${
+                      part.sold ? 'line-through text-[#666B62]' : 'text-[#293527] font-medium'
+                    }`}
+                  >
+                    {part.name}
+                    {part.size ? ` (${part.size})` : ''}
+                  </span>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {part.sold ? (
+                      <span className="text-[10px] font-bold uppercase text-[#991B1B]">Vendido</span>
+                    ) : (
+                      <span className="font-semibold text-[#3B4A38] tabular-nums">{part.price}</span>
+                    )}
+                    {isAdminMode && (
+                      <button
+                        type="button"
+                        onClick={() => onTogglePartSold(item, part.id)}
+                        title={
+                          part.sold
+                            ? `Reativar "${part.name}"`
+                            : `Marcar só "${part.name}" como vendido`
+                        }
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-bold border cursor-pointer ${
+                          part.sold
+                            ? 'bg-[#DCFCE7] text-[#166534] border-[#22C55E]'
+                            : 'bg-[#FEF3C7] text-[#92400E] border-[#F59E0B]'
+                        }`}
+                      >
+                        {part.sold ? 'Reabrir' : 'Vender'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="space-y-2.5">
-          <div className="text-lg font-bold text-[#3B4A38] tabular-nums">{item.price}</div>
+          <div>
+            {availability.isSet && !availability.isPartiallySold && (
+              <p className="text-[10px] font-semibold uppercase tracking-wide text-[#666B62]">
+                Conjunto completo
+              </p>
+            )}
+            {availability.isPartiallySold && (
+              <p className="text-[10px] font-semibold uppercase tracking-wide text-[#92400E]">
+                Partes restantes ({availability.availableParts.length})
+              </p>
+            )}
+            <div className="text-lg font-bold text-[#3B4A38] tabular-nums">
+              {remainingPartsSum || item.price}
+            </div>
+          </div>
 
-          <div className="flex items-center gap-2">
-            {item.sold ? (
-              <span className="flex-1 text-center py-2.5 px-3 rounded-xl bg-[#EAE2D3] text-[#666B62] text-xs font-semibold select-none">
-                Peça Vendida
+          <div className="space-y-1.5">
+            {availability.isFullySold ? (
+              <span className="block w-full text-center py-2.5 px-3 rounded-xl bg-[#EAE2D3] text-[#666B62] text-xs font-semibold select-none">
+                {availability.isSet ? 'Conjunto Vendido' : 'Peça Vendida'}
               </span>
             ) : (
               <>
-                <a
-                  href={waLink}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-[#25D366] text-white text-xs font-semibold hover:bg-[#1EBE5B] transition-colors whitespace-nowrap"
-                >
-                  <MessageCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  <span>Comprar</span>
-                </a>
-                <button
-                  type="button"
-                  onClick={() => onToggleBag(item)}
-                  aria-label={inBag ? 'Remover da sacola' : 'Adicionar à sacola'}
-                  title={inBag ? 'Na sacola (clique para remover)' : 'Adicionar ao Kit / Sacola'}
-                  className={`inline-flex items-center justify-center w-10 h-10 rounded-xl border transition-colors shrink-0 cursor-pointer ${
-                    inBag
-                      ? 'bg-[#3B4A38] border-[#3B4A38] text-white'
-                      : 'bg-[#F7F3EB] border-[#E2D9C8] text-[#3B4A38] hover:bg-[#EAE2D3]'
-                  }`}
-                >
-                  {inBag ? (
-                    <Check className="w-4 h-4" aria-hidden="true" />
-                  ) : (
-                    <ShoppingBag className="w-4 h-4" aria-hidden="true" />
-                  )}
-                </button>
+                <div className="flex items-center gap-2">
+                  <a
+                    href={waLink}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-[#25D366] text-white text-xs font-semibold hover:bg-[#1EBE5B] transition-colors whitespace-nowrap"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>{availability.isSet && !availability.isPartiallySold ? 'Completo' : 'Comprar'}</span>
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => onToggleBag(item)}
+                    aria-label={inBag ? 'Remover da sacola' : 'Adicionar à sacola'}
+                    title={inBag ? 'Na sacola (clique para remover)' : 'Adicionar ao Kit / Sacola'}
+                    className={`inline-flex items-center justify-center w-10 h-10 rounded-xl border transition-colors shrink-0 cursor-pointer ${
+                      inBag
+                        ? 'bg-[#3B4A38] border-[#3B4A38] text-white'
+                        : 'bg-[#F7F3EB] border-[#E2D9C8] text-[#3B4A38] hover:bg-[#EAE2D3]'
+                    }`}
+                  >
+                    {inBag ? (
+                      <Check className="w-4 h-4" aria-hidden="true" />
+                    ) : (
+                      <ShoppingBag className="w-4 h-4" aria-hidden="true" />
+                    )}
+                  </button>
+                </div>
+
+                {availability.isSet && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenDetail(item)}
+                    className="w-full py-2 px-3 rounded-xl border border-[#3B4A38] bg-[#F7F3EB] text-[#3B4A38] text-[11px] font-semibold hover:bg-[#EAE2D3] transition-colors cursor-pointer"
+                  >
+                    Escolher Partes Separadas
+                  </button>
+                )}
               </>
             )}
           </div>
@@ -239,20 +335,20 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                 type="button"
                 onClick={() => onToggleSold(item)}
                 className={`flex-1 inline-flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg text-[11px] font-semibold border cursor-pointer transition-colors ${
-                  item.sold
+                  availability.isFullySold
                     ? 'bg-[#DCFCE7] text-[#166534] border-[#22C55E] hover:bg-[#BBF7D0]'
                     : 'bg-[#FEF3C7] text-[#92400E] border-[#F59E0B] hover:bg-[#FDE68A]'
                 }`}
               >
-                {item.sold ? (
+                {availability.isFullySold ? (
                   <>
                     <RotateCcw className="w-3 h-3" aria-hidden="true" />
-                    <span>Disponível</span>
+                    <span>{availability.isSet ? 'Reabrir Tudo' : 'Disponível'}</span>
                   </>
                 ) : (
                   <>
                     <Check className="w-3 h-3" aria-hidden="true" />
-                    <span>Vendido</span>
+                    <span>{availability.isSet ? 'Vender Tudo' : 'Vendido'}</span>
                   </>
                 )}
               </button>

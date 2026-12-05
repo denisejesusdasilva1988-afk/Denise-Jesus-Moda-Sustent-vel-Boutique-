@@ -14,7 +14,7 @@ import {
   where,
 } from 'firebase/firestore';
 import { ImagePlus, Images, LogOut, MessageCircle, Plus, Search, Sparkles, X } from 'lucide-react';
-import { BagDrawer } from './components/BagDrawer';
+import { BagDrawer, ResolvedBagItem } from './components/BagDrawer';
 import { ConfirmModal } from './components/ConfirmModal';
 import { FeaturedCategories } from './components/FeaturedCategories';
 import { Hero } from './components/Hero';
@@ -26,18 +26,25 @@ import { ProductDetailModal } from './components/ProductDetailModal';
 import { VitrineManagerModal } from './components/VitrineManagerModal';
 import { auth, db, googleProvider, handleFirestoreError, OperationType } from './firebase';
 import {
+  BagSelection,
   DEFAULT_VITRINE_SLIDES,
   FilterOption,
   MediaItem,
   Peca,
   PecaCategory,
+  PecaPart,
   SCHEMA_LIMITS,
   STORE_INFO,
   VITRINE_SLOT_IDS,
   VitrineSlide,
   VitrineSlotId,
 } from './types';
-import { buildWhatsAppLink, compressImageToDataUrl } from './utils/media';
+import {
+  buildWhatsAppLink,
+  compressImageToDataUrl,
+  getPecaAvailability,
+  sumPartsPrice,
+} from './utils/media';
 
 const FILTER_TABS: { id: FilterOption; label: string }[] = [
   { id: 'todos', label: 'Todas as Peças' },
@@ -67,7 +74,7 @@ export default function App() {
   const [activeFilter, setActiveFilter] = useState<FilterOption>('todos');
   const [searchQuery, setSearchQuery] = useState('');
 
-  const [bagIds, setBagIds] = useState<string[]>([]);
+  const [bagSelections, setBagSelections] = useState<BagSelection[]>([]);
   const [isBagOpen, setIsBagOpen] = useState(false);
 
   const [isFormOpen, setIsFormOpen] = useState(false);
@@ -237,24 +244,88 @@ export default function App() {
     [items],
   );
 
-  // Keep bag in sync with available items
+  // Keep bag in sync with available items and available parts
   useEffect(() => {
-    setBagIds((prev) =>
-      prev.filter((id) => items.some((item) => item.id === id && !item.sold)),
+    setBagSelections((prev) =>
+      prev
+        .map((sel) => {
+          const item = items.find((i) => i.id === sel.pecaId);
+          if (!item) return null;
+          const availability = getPecaAvailability(item);
+          if (availability.isFullySold) return null;
+          if (!availability.isSet || !sel.selectedPartIds) return sel;
+          const validPartIds = sel.selectedPartIds.filter((pid) =>
+            availability.availableParts.some((p) => p.id === pid),
+          );
+          if (validPartIds.length === 0) return null;
+          return { pecaId: sel.pecaId, selectedPartIds: validPartIds };
+        })
+        .filter((s): s is BagSelection => s !== null),
     );
   }, [items]);
 
-  const bagItems = useMemo(
-    () => items.filter((item) => bagIds.includes(item.id) && !item.sold),
-    [items, bagIds],
+  const bagItems = useMemo<ResolvedBagItem[]>(() => {
+    return bagSelections
+      .map((sel) => {
+        const peca = items.find((i) => i.id === sel.pecaId);
+        if (!peca) return null;
+        const availability = getPecaAvailability(peca);
+        if (availability.isFullySold) return null;
+
+        if (!availability.isSet) {
+          return {
+            peca,
+            isSet: false,
+            isFullSet: false,
+            selectedParts: [],
+            displaySize: peca.size,
+            displayPrice: peca.price,
+            pieceCount: 1,
+          };
+        }
+
+        const chosenParts = sel.selectedPartIds
+          ? availability.availableParts.filter((p) => sel.selectedPartIds!.includes(p.id))
+          : availability.availableParts;
+
+        if (chosenParts.length === 0) return null;
+
+        const isFullSet =
+          !availability.isPartiallySold &&
+          chosenParts.length === availability.parts.length;
+
+        const displayPrice = isFullSet
+          ? peca.price
+          : sumPartsPrice(chosenParts) || peca.price;
+
+        return {
+          peca,
+          isSet: true,
+          isFullSet,
+          selectedParts: chosenParts,
+          displaySize: peca.size,
+          displayPrice,
+          pieceCount: chosenParts.length,
+        };
+      })
+      .filter((entry): entry is ResolvedBagItem => entry !== null);
+  }, [items, bagSelections]);
+
+  const bagTotalPieces = useMemo(
+    () => bagItems.reduce((sum, entry) => sum + entry.pieceCount, 0),
+    [bagItems],
   );
 
-  const availableCount = useMemo(() => items.filter((i) => !i.sold).length, [items]);
+  const availableCount = useMemo(
+    () => items.filter((i) => !getPecaAvailability(i).isFullySold).length,
+    [items],
+  );
 
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return items.filter((item) => {
-      if (activeFilter === 'disponiveis' && item.sold) return false;
+      const availability = getPecaAvailability(item);
+      if (activeFilter === 'disponiveis' && availability.isFullySold) return false;
       if (
         activeFilter !== 'todos' &&
         activeFilter !== 'disponiveis' &&
@@ -263,11 +334,15 @@ export default function App() {
         return false;
       }
       if (!q) return true;
+      const partsMatch = (item.parts || []).some(
+        (p) => p.name.toLowerCase().includes(q) || (p.size || '').toLowerCase().includes(q),
+      );
       return (
         item.title.toLowerCase().includes(q) ||
         item.size.toLowerCase().includes(q) ||
         (item.desc || '').toLowerCase().includes(q) ||
-        (item.badgeText || '').toLowerCase().includes(q)
+        (item.badgeText || '').toLowerCase().includes(q) ||
+        partsMatch
       );
     });
   }, [items, activeFilter, searchQuery]);
@@ -343,6 +418,8 @@ export default function App() {
     desc: string;
     badgeText: string;
     media: MediaItem[];
+    parts: PecaPart[];
+    sold: boolean;
   }) => {
     if (!user || !isAdmin) {
       throw new Error('Entre como administradora para salvar alterações.');
@@ -359,7 +436,8 @@ export default function App() {
           desc: payload.desc,
           badgeText: payload.badgeText,
           media: payload.media,
-          sold: editingItem.sold,
+          parts: payload.parts,
+          sold: payload.sold,
           updatedAt: serverTimestamp(),
         });
         showToast('success', `"${payload.title}" atualizada na vitrine.`);
@@ -375,8 +453,9 @@ export default function App() {
           category: payload.category,
           desc: payload.desc,
           badgeText: payload.badgeText,
-          sold: false,
+          sold: payload.sold,
           media: payload.media,
+          parts: payload.parts,
           ownerId: user.uid,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
@@ -390,16 +469,69 @@ export default function App() {
 
   const handleToggleSold = async (item: Peca) => {
     if (!user || !isAdmin) return;
+    const availability = getPecaAvailability(item);
+    const nextSold = !availability.isFullySold;
+    try {
+      if (availability.isSet) {
+        const updatedParts = availability.parts.map((p) => ({
+          id: p.id,
+          name: p.name,
+          size: p.size || '',
+          price: p.price,
+          sold: nextSold,
+        }));
+        await updateDoc(doc(db, 'pecas', item.id), {
+          parts: updatedParts,
+          sold: nextSold,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await updateDoc(doc(db, 'pecas', item.id), {
+          sold: nextSold,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      showToast(
+        'success',
+        nextSold
+          ? `"${item.title}" marcada como vendida.`
+          : `"${item.title}" voltou para disponíveis.`,
+      );
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `pecas/${item.id}`);
+    }
+  };
+
+  const handleTogglePartSold = async (item: Peca, partId: string) => {
+    if (!user || !isAdmin) return;
+    const existingParts = Array.isArray(item.parts) ? item.parts : [];
+    if (existingParts.length === 0) return;
+
+    const target = existingParts.find((p) => p.id === partId);
+    if (!target) return;
+
+    const updatedParts = existingParts.map((p) => ({
+      id: p.id,
+      name: p.name,
+      size: p.size || '',
+      price: p.price,
+      sold: p.id === partId ? !p.sold : Boolean(p.sold),
+    }));
+    const allSold = updatedParts.every((p) => p.sold);
+
     try {
       await updateDoc(doc(db, 'pecas', item.id), {
-        sold: !item.sold,
+        parts: updatedParts,
+        sold: allSold,
         updatedAt: serverTimestamp(),
       });
       showToast(
         'success',
-        !item.sold
-          ? `"${item.title}" marcada como vendida.`
-          : `"${item.title}" voltou para disponíveis.`,
+        !target.sold
+          ? allSold
+            ? `"${target.name}" vendida — conjunto inteiro marcado como vendido.`
+            : `Apenas "${target.name}" foi marcada como vendida!`
+          : `"${target.name}" voltou a ficar disponível.`,
       );
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `pecas/${item.id}`);
@@ -511,10 +643,45 @@ export default function App() {
   };
 
   const handleToggleBag = (item: Peca) => {
-    setBagIds((prev) =>
-      prev.includes(item.id) ? prev.filter((id) => id !== item.id) : [...prev, item.id],
+    setBagSelections((prev) => {
+      const exists = prev.some((s) => s.pecaId === item.id);
+      if (exists) {
+        return prev.filter((s) => s.pecaId !== item.id);
+      }
+      const availability = getPecaAvailability(item);
+      if (availability.isSet && availability.isPartiallySold) {
+        return [
+          ...prev,
+          { pecaId: item.id, selectedPartIds: availability.availableParts.map((p) => p.id) },
+        ];
+      }
+      return [...prev, { pecaId: item.id }];
+    });
+  };
+
+  const handleSaveBagSelection = (item: Peca, selectedPartIds?: string[]) => {
+    setBagSelections((prev) => {
+      const filtered = prev.filter((s) => s.pecaId !== item.id);
+      return [...filtered, { pecaId: item.id, selectedPartIds }];
+    });
+    showToast(
+      'success',
+      selectedPartIds
+        ? `${selectedPartIds.length} parte(s) de "${item.title}" adicionadas à sacola.`
+        : `"${item.title}" adicionada à sacola.`,
     );
   };
+
+  const handleRemoveFromBag = (pecaId: string) => {
+    setBagSelections((prev) => prev.filter((s) => s.pecaId !== pecaId));
+  };
+
+  const activeDetailItem = detailItem
+    ? items.find((i) => i.id === detailItem.id) || detailItem
+    : null;
+  const activeDetailBagSelection = activeDetailItem
+    ? bagSelections.find((s) => s.pecaId === activeDetailItem.id)
+    : undefined;
 
   const handleSelectFeaturedCategory = (category: PecaCategory) => {
     setActiveFilter(category);
@@ -534,7 +701,7 @@ export default function App() {
       <Navbar
         isAdminMode={isAdminMode}
         isAuthLoading={isAuthLoading}
-        bagCount={bagItems.length}
+        bagCount={bagTotalPieces}
         onToggleAdmin={handleToggleAdmin}
         onOpenBag={() => setIsBagOpen(true)}
       />
@@ -611,10 +778,11 @@ export default function App() {
                     key={`achado-${item.id}`}
                     item={item}
                     isAdminMode={isAdminMode && isAdmin}
-                    inBag={bagIds.includes(item.id)}
+                    inBag={bagSelections.some((s) => s.pecaId === item.id)}
                     onToggleBag={handleToggleBag}
                     onOpenDetail={setDetailItem}
                     onToggleSold={handleToggleSold}
+                    onTogglePartSold={handleTogglePartSold}
                     onEdit={(target) => {
                       setEditingItem(target);
                       setIsFormOpen(true);
@@ -793,10 +961,11 @@ export default function App() {
                   key={item.id}
                   item={item}
                   isAdminMode={isAdminMode && isAdmin}
-                  inBag={bagIds.includes(item.id)}
+                  inBag={bagSelections.some((s) => s.pecaId === item.id)}
                   onToggleBag={handleToggleBag}
                   onOpenDetail={setDetailItem}
                   onToggleSold={handleToggleSold}
+                  onTogglePartSold={handleTogglePartSold}
                   onEdit={(target) => {
                     setEditingItem(target);
                     setIsFormOpen(true);
@@ -843,18 +1012,22 @@ export default function App() {
       />
 
       <ProductDetailModal
-        item={detailItem}
-        inBag={detailItem ? bagIds.includes(detailItem.id) : false}
+        item={activeDetailItem}
+        isAdminMode={isAdminMode && isAdmin}
+        inBag={Boolean(activeDetailBagSelection)}
+        initialSelectedPartIds={activeDetailBagSelection?.selectedPartIds}
         onClose={() => setDetailItem(null)}
-        onToggleBag={handleToggleBag}
+        onSaveBagSelection={handleSaveBagSelection}
+        onRemoveFromBag={handleRemoveFromBag}
+        onTogglePartSold={handleTogglePartSold}
       />
 
       <BagDrawer
         isOpen={isBagOpen}
         items={bagItems}
         onClose={() => setIsBagOpen(false)}
-        onRemoveItem={(id) => setBagIds((prev) => prev.filter((itemId) => itemId !== id))}
-        onClearBag={() => setBagIds([])}
+        onRemoveItem={handleRemoveFromBag}
+        onClearBag={() => setBagSelections([])}
       />
 
       <ConfirmModal
