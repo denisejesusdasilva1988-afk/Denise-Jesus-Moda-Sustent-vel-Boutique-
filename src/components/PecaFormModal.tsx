@@ -108,8 +108,22 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
     setParts((prev) => {
       if (prev.length > 0) return prev;
       return [
-        { id: createPartId(0), name: 'Parte de cima', size: '', price: 'R$ 15,00', sold: false },
-        { id: createPartId(1), name: 'Parte de baixo', size: '', price: 'R$ 15,00', sold: false },
+        {
+          id: createPartId(0),
+          name: 'Parte de cima',
+          size: '',
+          desc: '',
+          price: 'R$ 15,00',
+          sold: false,
+        },
+        {
+          id: createPartId(1),
+          name: 'Parte de baixo',
+          size: '',
+          desc: '',
+          price: 'R$ 15,00',
+          sold: false,
+        },
       ];
     });
     if (category === 'vestidos') {
@@ -129,6 +143,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
         id: createPartId(prev.length),
         name: presetName,
         size: '',
+        desc: '',
         price: 'R$ 10,00',
         sold: false,
       },
@@ -242,6 +257,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
           id: /^[a-zA-Z0-9_-]+$/.test(p.id) ? p.id.slice(0, 64) : createPartId(idx),
           name: p.name.trim().slice(0, SCHEMA_LIMITS.PART_NAME_MAX),
           size: (p.size || '').trim().slice(0, SCHEMA_LIMITS.PART_SIZE_MAX),
+          desc: (p.desc || '').trim().slice(0, SCHEMA_LIMITS.PART_DESC_MAX),
           price: (p.price.trim() || 'R$ 10,00').slice(0, SCHEMA_LIMITS.PART_PRICE_MAX),
           sold: Boolean(p.sold),
         }))
@@ -510,6 +526,16 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
                         className="px-2.5 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs text-[#2D312B] tabular-nums focus:outline-none focus:border-[#3B4A38]"
                       />
                     </div>
+
+                    <input
+                      type="text"
+                      maxLength={SCHEMA_LIMITS.PART_DESC_MAX}
+                      value={part.desc || ''}
+                      onChange={(e) => handleUpdatePart(idx, { desc: e.target.value })}
+                      placeholder="Descrição desta parte (cor, tecido, detalhe — opcional)"
+                      aria-label={`Descrição da parte ${idx + 1}`}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs text-[#2D312B] focus:outline-none focus:border-[#3B4A38]"
+                    />
                   </div>
                 ))}
               </div>

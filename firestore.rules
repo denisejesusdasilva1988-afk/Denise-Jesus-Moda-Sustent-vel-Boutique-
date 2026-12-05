@@ -77,10 +77,11 @@ service cloud.firestore {
     function isValidPecaPart(part) {
       return part is map
         && part.keys().hasAll(['id', 'name', 'price', 'sold'])
-        && part.keys().hasOnly(['id', 'name', 'size', 'price', 'sold'])
+        && part.keys().hasOnly(['id', 'name', 'size', 'desc', 'price', 'sold'])
         && isValidId(part.id)
         && part.name is string && part.name.size() >= 1 && part.name.size() <= 80
         && (!('size' in part) || (part.size is string && part.size.size() <= 30))
+        && (!('desc' in part) || (part.desc is string && part.desc.size() <= 160))
         && part.price is string && part.price.size() >= 1 && part.price.size() <= 30
         && part.sold is bool;
     }

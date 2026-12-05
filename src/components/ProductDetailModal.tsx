@@ -3,6 +3,7 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  Image as ImageIcon,
   Layers,
   MessageCircle,
   RotateCcw,
@@ -10,7 +11,13 @@ import {
   X,
 } from 'lucide-react';
 import { CATEGORY_LABELS, Peca, STORE_INFO } from '../types';
-import { buildWhatsAppLink, getPecaAvailability, sumPartsPrice } from '../utils/media';
+import {
+  buildPecaWhatsAppMessage,
+  buildWhatsAppLink,
+  getPecaAvailability,
+  shareImagesWithText,
+  sumPartsPrice,
+} from '../utils/media';
 
 interface ProductDetailModalProps {
   item: Peca | null;
@@ -21,6 +28,7 @@ interface ProductDetailModalProps {
   onSaveBagSelection: (item: Peca, selectedPartIds?: string[]) => void;
   onRemoveFromBag: (pecaId: string) => void;
   onTogglePartSold: (item: Peca, partId: string) => void;
+  onShareFeedback: (type: 'success' | 'error', text: string) => void;
 }
 
 export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
@@ -32,10 +40,12 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
   onSaveBagSelection,
   onRemoveFromBag,
   onTogglePartSold,
+  onShareFeedback,
 }) => {
   const [idx, setIdx] = useState(0);
   const [buyMode, setBuyMode] = useState<'full' | 'parts'>('full');
   const [selectedPartIds, setSelectedPartIds] = useState<string[]>([]);
+  const [isSharingPhoto, setIsSharingPhoto] = useState(false);
 
   useEffect(() => {
     setIdx(0);
@@ -91,25 +101,34 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
     !availability.isFullySold &&
     (!availability.isSet || buyMode === 'full' || chosenParts.length > 0);
 
-  const waMessage = (() => {
-    if (!availability.isSet) {
-      return `Olá Denise! Tenho interesse na peça: *${item.title}* (${item.size}) - ${item.price}. Ainda está disponível?`;
-    }
-    if (buyMode === 'full' && !availability.isPartiallySold) {
-      const allLines = availability.availableParts
-        .map((p) => `- ${p.name}${p.size ? ` (${p.size})` : ''}`)
-        .join('\n');
-      return `Olá Denise! Tenho interesse no *CONJUNTO COMPLETO*: *${item.title}* (${item.size}) — *${item.price}*.\n\nInclui:\n${allLines}\n\nAinda está disponível?`;
-    }
-    const partsLines = chosenParts
-      .map((p) => `- ${p.name}${p.size ? ` (${p.size})` : ''} — ${p.price}`)
-      .join('\n');
-    return `Olá Denise! Do conjunto *${item.title}*, quero levar apenas as partes:\n${partsLines}${
-      chosenPartsSum ? `\nSubtotal: *${chosenPartsSum}*` : ''
-    }\n\nAinda estão disponíveis?`;
-  })();
+  const waMessage = buildPecaWhatsAppMessage(item, {
+    mode: buyMode,
+    chosenParts,
+  });
 
   const waLink = buildWhatsAppLink(STORE_INFO.whatsappNumber, waMessage);
+
+  const handleSharePhoto = async () => {
+    if (isSharingPhoto) return;
+    setIsSharingPhoto(true);
+    try {
+      const coverSrc =
+        (current.type === 'image' ? current.src : undefined) ||
+        mediaList.find((m) => m.type === 'image')?.src ||
+        STORE_INFO.defaultLogo;
+      const result = await shareImagesWithText([{ title: item.title, imageSrc: coverSrc }], waMessage);
+      if (result === 'downloaded') {
+        onShareFeedback(
+          'success',
+          'Foto salva no aparelho! Agora toque em Comprar no WhatsApp acima e anexe a imagem.',
+        );
+      } else if (result === 'unsupported') {
+        onShareFeedback('error', 'Não foi possível carregar a foto desta peça para compartilhar.');
+      }
+    } finally {
+      setIsSharingPhoto(false);
+    }
+  };
 
   const handleBagAction = () => {
     if (!availability.isSet) {
@@ -332,8 +351,12 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                             >
                               {part.name}
                             </p>
-                            {part.size && (
-                              <p className="text-[11px] text-[#666B62]">Tam. {part.size}</p>
+                            {(part.size || part.desc) && (
+                              <p className="text-[11px] text-[#666B62] leading-snug">
+                                {part.size ? `Tam. ${part.size}` : ''}
+                                {part.size && part.desc ? ' · ' : ''}
+                                {part.desc || ''}
+                              </p>
                             )}
                           </div>
                         </button>
@@ -406,23 +429,39 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
           {!availability.isFullySold && (
             <div className="space-y-2.5">
               {canBuySelection ? (
-                <a
-                  href={waLink}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="w-full inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-[#25D366] text-white text-sm font-semibold hover:bg-[#1EBE5B] transition-colors"
-                >
-                  <MessageCircle className="w-4 h-4" aria-hidden="true" />
-                  <span>
-                    {availability.isSet
-                      ? buyMode === 'full' && !availability.isPartiallySold
-                        ? 'Comprar Conjunto Completo no WhatsApp'
-                        : `Comprar ${chosenParts.length} ${
-                            chosenParts.length === 1 ? 'Parte' : 'Partes'
-                          } no WhatsApp`
-                      : 'Comprar no WhatsApp'}
-                  </span>
-                </a>
+                <>
+                  <a
+                    href={waLink}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-[#25D366] text-white text-sm font-semibold hover:bg-[#1EBE5B] transition-colors"
+                  >
+                    <MessageCircle className="w-4 h-4" aria-hidden="true" />
+                    <span>
+                      {availability.isSet
+                        ? buyMode === 'full' && !availability.isPartiallySold
+                          ? 'Comprar Conjunto Completo no WhatsApp'
+                          : `Comprar ${chosenParts.length} ${
+                              chosenParts.length === 1 ? 'Parte' : 'Partes'
+                            } no WhatsApp`
+                        : 'Comprar no WhatsApp (com Link da Foto)'}
+                    </span>
+                  </a>
+
+                  <button
+                    type="button"
+                    disabled={isSharingPhoto}
+                    onClick={handleSharePhoto}
+                    className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-[#E2D9C8] bg-[#F7F3EB] text-[#293527] text-xs font-semibold hover:bg-[#EAE2D3] transition-colors cursor-pointer disabled:opacity-60"
+                  >
+                    <ImageIcon className="w-4 h-4 text-[#3B4A38]" aria-hidden="true" />
+                    <span>
+                      {isSharingPhoto
+                        ? 'Preparando imagem...'
+                        : 'Enviar Foto Anexada no WhatsApp (Celular)'}
+                    </span>
+                  </button>
+                </>
               ) : (
                 <button
                   type="button"

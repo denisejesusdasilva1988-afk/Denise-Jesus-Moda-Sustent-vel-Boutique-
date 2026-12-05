@@ -86,6 +86,11 @@ export default function App() {
   const [isDeleting, setIsDeleting] = useState(false);
   const [isUploadingLogo, setIsUploadingLogo] = useState(false);
 
+  const [pendingDeepLinkId, setPendingDeepLinkId] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    return new URLSearchParams(window.location.search).get('peca');
+  });
+
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null,
   );
@@ -165,6 +170,18 @@ export default function App() {
 
     return () => unsubscribe();
   }, []);
+
+  // Open piece directly when arriving from a WhatsApp ?peca= link
+  useEffect(() => {
+    if (isLoadingCatalog || !pendingDeepLinkId) return;
+    const match = items.find((i) => i.id === pendingDeepLinkId);
+    setPendingDeepLinkId(null);
+    if (match) {
+      setDetailItem(match);
+    } else {
+      showToast('error', 'A peça deste link já foi removida da vitrine.');
+    }
+  }, [isLoadingCatalog, pendingDeepLinkId, items]);
 
   // Real-time store logo subscription
   useEffect(() => {
@@ -477,6 +494,7 @@ export default function App() {
           id: p.id,
           name: p.name,
           size: p.size || '',
+          desc: p.desc || '',
           price: p.price,
           sold: nextSold,
         }));
@@ -514,6 +532,7 @@ export default function App() {
       id: p.id,
       name: p.name,
       size: p.size || '',
+      desc: p.desc || '',
       price: p.price,
       sold: p.id === partId ? !p.sold : Boolean(p.sold),
     }));
@@ -676,6 +695,15 @@ export default function App() {
     setBagSelections((prev) => prev.filter((s) => s.pecaId !== pecaId));
   };
 
+  const handleCloseDetailModal = () => {
+    setDetailItem(null);
+    if (typeof window !== 'undefined' && window.location.search.includes('peca=')) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('peca');
+      window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+    }
+  };
+
   const activeDetailItem = detailItem
     ? items.find((i) => i.id === detailItem.id) || detailItem
     : null;
@@ -788,6 +816,7 @@ export default function App() {
                       setIsFormOpen(true);
                     }}
                     onRequestDelete={setDeletingItem}
+                    onShareFeedback={showToast}
                   />
                 ))}
               </div>
@@ -971,6 +1000,7 @@ export default function App() {
                     setIsFormOpen(true);
                   }}
                   onRequestDelete={setDeletingItem}
+                  onShareFeedback={showToast}
                 />
               ))}
             </div>
@@ -1016,10 +1046,11 @@ export default function App() {
         isAdminMode={isAdminMode && isAdmin}
         inBag={Boolean(activeDetailBagSelection)}
         initialSelectedPartIds={activeDetailBagSelection?.selectedPartIds}
-        onClose={() => setDetailItem(null)}
+        onClose={handleCloseDetailModal}
         onSaveBagSelection={handleSaveBagSelection}
         onRemoveFromBag={handleRemoveFromBag}
         onTogglePartSold={handleTogglePartSold}
+        onShareFeedback={showToast}
       />
 
       <BagDrawer
@@ -1028,6 +1059,7 @@ export default function App() {
         onClose={() => setIsBagOpen(false)}
         onRemoveItem={handleRemoveFromBag}
         onClearBag={() => setBagSelections([])}
+        onShareFeedback={showToast}
       />
 
       <ConfirmModal

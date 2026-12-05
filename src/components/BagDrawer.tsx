@@ -1,7 +1,7 @@
-import React from 'react';
-import { Gift, MessageCircle, Trash2, X } from 'lucide-react';
+import React, { useState } from 'react';
+import { Gift, Image as ImageIcon, MessageCircle, Trash2, X } from 'lucide-react';
 import { Peca, PecaPart, STORE_INFO } from '../types';
-import { buildWhatsAppLink } from '../utils/media';
+import { buildPecaShareUrl, buildWhatsAppLink, shareImagesWithText } from '../utils/media';
 
 export interface ResolvedBagItem {
   peca: Peca;
@@ -19,6 +19,7 @@ interface BagDrawerProps {
   onClose: () => void;
   onRemoveItem: (pecaId: string) => void;
   onClearBag: () => void;
+  onShareFeedback: (type: 'success' | 'error', text: string) => void;
 }
 
 export const BagDrawer: React.FC<BagDrawerProps> = ({
@@ -27,7 +28,10 @@ export const BagDrawer: React.FC<BagDrawerProps> = ({
   onClose,
   onRemoveItem,
   onClearBag,
+  onShareFeedback,
 }) => {
+  const [isSharingPhotos, setIsSharingPhotos] = useState(false);
+
   if (!isOpen) return null;
 
   const totalPieces = items.reduce((acc, entry) => acc + entry.pieceCount, 0);
@@ -36,17 +40,26 @@ export const BagDrawer: React.FC<BagDrawerProps> = ({
 
   const lines = items
     .map((entry, idx) => {
+      const pieceUrl = buildPecaShareUrl(entry.peca.id);
+      const itemDescTxt = entry.peca.desc?.trim()
+        ? `\n   Descrição: ${entry.peca.desc.trim()}`
+        : '';
+
       if (entry.isSet) {
+        const partsDetail = entry.selectedParts
+          .map((p) => {
+            const sizeTxt = p.size?.trim() ? ` (Tam. ${p.size.trim()})` : '';
+            const descTxt = p.desc?.trim() ? ` — ${p.desc.trim()}` : '';
+            return `     • ${p.name}${sizeTxt} [${p.price}]${descTxt}`;
+          })
+          .join('\n');
+
         if (entry.isFullSet) {
-          const partsNames = entry.selectedParts.map((p) => p.name).join(', ');
-          return `${idx + 1}. CONJUNTO COMPLETO: ${entry.peca.title} (${entry.displaySize}) — ${entry.displayPrice} [Inclui: ${partsNames}]`;
+          return `${idx + 1}. CONJUNTO COMPLETO: *${entry.peca.title}* (${entry.displaySize}) — ${entry.displayPrice}${itemDescTxt}\n${partsDetail}\n   Foto: ${pieceUrl}`;
         }
-        const partList = entry.selectedParts
-          .map((p) => `${p.name}${p.size ? ` (${p.size})` : ''} - ${p.price}`)
-          .join('; ');
-        return `${idx + 1}. PARTES DO CONJUNTO ${entry.peca.title}: ${partList}`;
+        return `${idx + 1}. PARTES DO CONJUNTO *${entry.peca.title}* (${entry.displayPrice}):${itemDescTxt}\n${partsDetail}\n   Foto: ${pieceUrl}`;
       }
-      return `${idx + 1}. ${entry.peca.title} (${entry.displaySize}) — ${entry.displayPrice}`;
+      return `${idx + 1}. *${entry.peca.title}* (${entry.displaySize}) — ${entry.displayPrice}${itemDescTxt}\n   Foto: ${pieceUrl}`;
     })
     .join('\n');
 
@@ -55,6 +68,29 @@ export const BagDrawer: React.FC<BagDrawerProps> = ({
     : `Olá Denise! Gostaria de reservar estas peças da vitrine:\n\n${lines}\n\nAinda estão disponíveis?`;
 
   const waLink = buildWhatsAppLink(STORE_INFO.whatsappNumber, message);
+
+  const handleShareBagPhotos = async () => {
+    if (isSharingPhotos || items.length === 0) return;
+    setIsSharingPhotos(true);
+    try {
+      const imageEntries = items.map((entry) => ({
+        title: entry.peca.title,
+        imageSrc:
+          entry.peca.media?.find((m) => m.type === 'image')?.src || STORE_INFO.defaultLogo,
+      }));
+      const result = await shareImagesWithText(imageEntries, message);
+      if (result === 'downloaded') {
+        onShareFeedback(
+          'success',
+          'Foto salva no aparelho! Agora toque em Enviar Pedido no WhatsApp e anexe as imagens.',
+        );
+      } else if (result === 'unsupported') {
+        onShareFeedback('error', 'Não foi possível preparar as fotos da sacola.');
+      }
+    } finally {
+      setIsSharingPhotos(false);
+    }
+  };
 
   return (
     <div
@@ -167,7 +203,7 @@ export const BagDrawer: React.FC<BagDrawerProps> = ({
 
         {/* Footer CTA */}
         {items.length > 0 && (
-          <div className="pt-4 border-t border-[#E2D9C8] space-y-2.5">
+          <div className="pt-4 border-t border-[#E2D9C8] space-y-2">
             <a
               href={waLink}
               target="_blank"
@@ -177,6 +213,19 @@ export const BagDrawer: React.FC<BagDrawerProps> = ({
               <MessageCircle className="w-4 h-4" aria-hidden="true" />
               <span>Enviar Pedido no WhatsApp</span>
             </a>
+            <button
+              type="button"
+              disabled={isSharingPhotos}
+              onClick={handleShareBagPhotos}
+              className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-[#E2D9C8] bg-[#F7F3EB] text-[#293527] text-xs font-semibold hover:bg-[#EAE2D3] transition-colors cursor-pointer disabled:opacity-60"
+            >
+              <ImageIcon className="w-4 h-4 text-[#3B4A38]" aria-hidden="true" />
+              <span>
+                {isSharingPhotos
+                  ? 'Preparando imagens...'
+                  : 'Enviar Fotos das Peças (Celular)'}
+              </span>
+            </button>
             <button
               type="button"
               onClick={onClearBag}

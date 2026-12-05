@@ -1,4 +1,4 @@
-import { Peca, PecaPart, SCHEMA_LIMITS } from '../types';
+import { Peca, PecaPart, SCHEMA_LIMITS, STORE_INFO } from '../types';
 
 export async function compressImageToDataUrl(
   file: File,
@@ -169,4 +169,142 @@ export function getPecaAvailability(item: Peca) {
     isFullySold,
     isPartiallySold,
   };
+}
+
+export function buildPecaShareUrl(pecaId: string): string {
+  const fallbackBase = STORE_INFO.publicUrl.endsWith('/')
+    ? STORE_INFO.publicUrl
+    : `${STORE_INFO.publicUrl}/`;
+
+  if (typeof window === 'undefined') {
+    return `${fallbackBase}?peca=${encodeURIComponent(pecaId)}`;
+  }
+
+  const host = window.location.hostname.toLowerCase();
+  const isPrivatePreviewHost =
+    host.endsWith('.run.app') || host === 'localhost' || host === '127.0.0.1';
+
+  const cleanBase = isPrivatePreviewHost
+    ? fallbackBase
+    : `${window.location.origin}${window.location.pathname}`;
+
+  return `${cleanBase}?peca=${encodeURIComponent(pecaId)}`;
+}
+
+async function imageSrcToFile(src: string, filenameBase: string): Promise<File | null> {
+  try {
+    const response = await fetch(src);
+    if (!response.ok) return null;
+    const rawBlob = await response.blob();
+    const mimeType =
+      rawBlob.type && rawBlob.type.startsWith('image/') ? rawBlob.type : 'image/jpeg';
+    const ext = mimeType.includes('png')
+      ? 'png'
+      : mimeType.includes('webp')
+        ? 'webp'
+        : 'jpg';
+    const safeName =
+      filenameBase
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-zA-Z0-9_-]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .toLowerCase()
+        .slice(0, 40) || 'peca-brecho';
+    return new File([rawBlob], `${safeName}.${ext}`, { type: mimeType });
+  } catch {
+    return null;
+  }
+}
+
+function triggerImageDownload(file: File) {
+  const url = URL.createObjectURL(file);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = file.name;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+export async function shareImagesWithText(
+  items: { title: string; imageSrc: string }[],
+  text: string,
+): Promise<'shared' | 'cancelled' | 'downloaded' | 'unsupported'> {
+  const files: File[] = [];
+  for (let i = 0; i < Math.min(items.length, 10); i++) {
+    const entry = items[i];
+    if (!entry.imageSrc) continue;
+    const file = await imageSrcToFile(entry.imageSrc, entry.title);
+    if (file) files.push(file);
+  }
+
+  if (files.length === 0) {
+    return 'unsupported';
+  }
+
+  const canShareFiles =
+    typeof navigator !== 'undefined' &&
+    typeof navigator.share === 'function' &&
+    (!navigator.canShare || navigator.canShare({ files }));
+
+  if (canShareFiles) {
+    try {
+      await navigator.share({
+        title: items.length === 1 ? items[0].title : 'Peças — Denise Jesus Brechó',
+        text,
+        files,
+      });
+      return 'shared';
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') {
+        return 'cancelled';
+      }
+      // Fall through to download fallback if browser blocked file sharing
+    }
+  }
+
+  triggerImageDownload(files[0]);
+  return 'downloaded';
+}
+
+export function buildPecaWhatsAppMessage(
+  item: Peca,
+  options?: {
+    mode?: 'full' | 'parts';
+    chosenParts?: PecaPart[];
+  },
+): string {
+  const availability = getPecaAvailability(item);
+  const pieceLink = buildPecaShareUrl(item.id);
+  const generalDesc = item.desc?.trim() ? `\nDescrição: ${item.desc.trim()}` : '';
+
+  if (!availability.isSet) {
+    return `Olá Denise! Tenho interesse na peça:\n*${item.title}* (${item.size}) — ${item.price}${generalDesc}\n\nVer foto: ${pieceLink}\nAinda está disponível?`;
+  }
+
+  const mode = options?.mode ?? (availability.isPartiallySold ? 'parts' : 'full');
+  const chosenParts =
+    options?.chosenParts && options.chosenParts.length > 0
+      ? options.chosenParts
+      : availability.availableParts;
+
+  const formatPartLine = (p: PecaPart, includePrice: boolean) => {
+    const sizeTxt = p.size?.trim() ? ` (Tam. ${p.size.trim()})` : '';
+    const priceTxt = includePrice ? ` — ${p.price}` : '';
+    const partDesc = p.desc?.trim() ? `\n  Obs.: ${p.desc.trim()}` : '';
+    return `- *${p.name}*${sizeTxt}${priceTxt}${partDesc}`;
+  };
+
+  if (mode === 'full' && !availability.isPartiallySold) {
+    const allLines = availability.availableParts.map((p) => formatPartLine(p, true)).join('\n');
+    return `Olá Denise! Tenho interesse no *CONJUNTO COMPLETO*:\n*${item.title}* (${item.size}) — *${item.price}*${generalDesc}\n\nPartes inclusas:\n${allLines}\n\nVer foto: ${pieceLink}\nAinda está disponível?`;
+  }
+
+  const partsLines = chosenParts.map((p) => formatPartLine(p, true)).join('\n');
+  const subtotal = sumPartsPrice(chosenParts);
+  const subtotalTxt = subtotal ? `\nSubtotal das partes: *${subtotal}*` : '';
+
+  return `Olá Denise! Do conjunto *${item.title}*, quero levar apenas:\n${partsLines}${subtotalTxt}${generalDesc}\n\nVer foto: ${pieceLink}\nAinda estão disponíveis?`;
 }

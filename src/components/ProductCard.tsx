@@ -3,6 +3,7 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  Image as ImageIcon,
   Layers,
   MessageCircle,
   Pencil,
@@ -11,7 +12,13 @@ import {
   Trash2,
 } from 'lucide-react';
 import { CATEGORY_LABELS, Peca, STORE_INFO } from '../types';
-import { buildWhatsAppLink, getPecaAvailability, sumPartsPrice } from '../utils/media';
+import {
+  buildPecaWhatsAppMessage,
+  buildWhatsAppLink,
+  getPecaAvailability,
+  shareImagesWithText,
+  sumPartsPrice,
+} from '../utils/media';
 
 interface ProductCardProps {
   item: Peca;
@@ -23,6 +30,7 @@ interface ProductCardProps {
   onTogglePartSold: (item: Peca, partId: string) => void;
   onEdit: (item: Peca) => void;
   onRequestDelete: (item: Peca) => void;
+  onShareFeedback: (type: 'success' | 'error', text: string) => void;
 }
 
 export const ProductCard: React.FC<ProductCardProps> = ({
@@ -35,6 +43,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   onTogglePartSold,
   onEdit,
   onRequestDelete,
+  onShareFeedback,
 }) => {
   const mediaList =
     item.media && item.media.length > 0
@@ -43,6 +52,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
 
   const [slideIdx, setSlideIdx] = useState(0);
   const [imgBroken, setImgBroken] = useState<Record<number, boolean>>({});
+  const [isSharingPhoto, setIsSharingPhoto] = useState(false);
 
   const safeIdx = slideIdx % mediaList.length;
   const currentMedia = mediaList[safeIdx];
@@ -55,15 +65,31 @@ export const ProductCard: React.FC<ProductCardProps> = ({
     ? sumPartsPrice(availability.availableParts)
     : null;
 
-  const waMessage = availability.isSet
-    ? availability.isPartiallySold
-      ? `Olá Denise! Do conjunto *${item.title}*, tenho interesse nas partes disponíveis (${availability.availableParts
-          .map((p) => `${p.name} - ${p.price}`)
-          .join(', ')}). Ainda estão disponíveis?`
-      : `Olá Denise! Tenho interesse no CONJUNTO COMPLETO *${item.title}* (${item.size}) - ${item.price}. Ainda está disponível?`
-    : `Olá Denise! Tenho interesse na peça: *${item.title}* (${item.size}) - ${item.price}. Ainda está disponível?`;
+  const waMessage = buildPecaWhatsAppMessage(item);
 
   const waLink = buildWhatsAppLink(STORE_INFO.whatsappNumber, waMessage);
+
+  const handleSharePhoto = async () => {
+    if (isSharingPhoto) return;
+    setIsSharingPhoto(true);
+    try {
+      const coverSrc =
+        (currentMedia.type === 'image' ? currentMedia.src : undefined) ||
+        mediaList.find((m) => m.type === 'image')?.src ||
+        STORE_INFO.defaultLogo;
+      const result = await shareImagesWithText([{ title: item.title, imageSrc: coverSrc }], waMessage);
+      if (result === 'downloaded') {
+        onShareFeedback(
+          'success',
+          'Foto salva no aparelho! Agora toque em Comprar para abrir o WhatsApp e anexar a imagem.',
+        );
+      } else if (result === 'unsupported') {
+        onShareFeedback('error', 'Não foi possível carregar a foto desta peça para compartilhar.');
+      }
+    } finally {
+      setIsSharingPhoto(false);
+    }
+  };
 
   return (
     <article
@@ -196,7 +222,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
       </div>
 
       {/* Card Body */}
-      <div className="p-3.5 sm:p-4 flex flex-col flex-1 justify-between gap-3">
+      <div className="p-3 sm:p-4 flex flex-col flex-1 justify-between gap-3">
         <div>
           <p className="text-xs text-[#666B62] truncate mb-1">
             <span>{item.size}</span>
@@ -222,16 +248,23 @@ export const ProductCard: React.FC<ProductCardProps> = ({
               {availability.parts.map((part) => (
                 <div
                   key={part.id}
-                  className="flex items-center justify-between gap-1.5 text-[11px] leading-tight"
+                  className="flex items-start justify-between gap-1.5 text-[11px] leading-tight"
                 >
-                  <span
-                    className={`truncate ${
-                      part.sold ? 'line-through text-[#666B62]' : 'text-[#293527] font-medium'
-                    }`}
-                  >
-                    {part.name}
-                    {part.size ? ` (${part.size})` : ''}
-                  </span>
+                  <div className="min-w-0">
+                    <span
+                      className={`block truncate ${
+                        part.sold ? 'line-through text-[#666B62]' : 'text-[#293527] font-medium'
+                      }`}
+                    >
+                      {part.name}
+                      {part.size ? ` (${part.size})` : ''}
+                    </span>
+                    {part.desc && (
+                      <span className="block text-[10px] text-[#666B62] truncate">
+                        {part.desc}
+                      </span>
+                    )}
+                  </div>
                   <div className="flex items-center gap-1 shrink-0">
                     {part.sold ? (
                       <span className="text-[10px] font-bold uppercase text-[#991B1B]">Vendido</span>
@@ -287,22 +320,24 @@ export const ProductCard: React.FC<ProductCardProps> = ({
               </span>
             ) : (
               <>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5">
                   <a
                     href={waLink}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-[#25D366] text-white text-xs font-semibold hover:bg-[#1EBE5B] transition-colors whitespace-nowrap"
+                    className="flex-1 min-w-0 inline-flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl bg-[#25D366] text-white text-xs font-semibold hover:bg-[#1EBE5B] transition-colors whitespace-nowrap"
                   >
                     <MessageCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                    <span>{availability.isSet && !availability.isPartiallySold ? 'Completo' : 'Comprar'}</span>
+                    <span className="truncate">
+                      {availability.isSet && !availability.isPartiallySold ? 'Completo' : 'Comprar'}
+                    </span>
                   </a>
                   <button
                     type="button"
                     onClick={() => onToggleBag(item)}
                     aria-label={inBag ? 'Remover da sacola' : 'Adicionar à sacola'}
                     title={inBag ? 'Na sacola (clique para remover)' : 'Adicionar ao Kit / Sacola'}
-                    className={`inline-flex items-center justify-center w-10 h-10 rounded-xl border transition-colors shrink-0 cursor-pointer ${
+                    className={`inline-flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 rounded-xl border transition-colors shrink-0 cursor-pointer ${
                       inBag
                         ? 'bg-[#3B4A38] border-[#3B4A38] text-white'
                         : 'bg-[#F7F3EB] border-[#E2D9C8] text-[#3B4A38] hover:bg-[#EAE2D3]'
@@ -316,11 +351,22 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                   </button>
                 </div>
 
+                <button
+                  type="button"
+                  onClick={handleSharePhoto}
+                  disabled={isSharingPhoto}
+                  aria-label={`Enviar foto de ${item.title}`}
+                  className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl border border-[#E2D9C8] bg-[#F7F3EB] text-[#293527] text-[11px] font-semibold hover:bg-[#EAE2D3] transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  <ImageIcon className="w-3.5 h-3.5 text-[#3B4A38] shrink-0" aria-hidden="true" />
+                  <span>{isSharingPhoto ? 'Preparando...' : 'Enviar Foto'}</span>
+                </button>
+
                 {availability.isSet && (
                   <button
                     type="button"
                     onClick={() => onOpenDetail(item)}
-                    className="w-full py-2 px-3 rounded-xl border border-[#3B4A38] bg-[#F7F3EB] text-[#3B4A38] text-[11px] font-semibold hover:bg-[#EAE2D3] transition-colors cursor-pointer"
+                    className="w-full py-2 px-2.5 rounded-xl border border-[#3B4A38] bg-[#FFFDF9] text-[#3B4A38] text-[11px] font-semibold hover:bg-[#EAE2D3] transition-colors cursor-pointer"
                   >
                     Escolher Partes Separadas
                   </button>

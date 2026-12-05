@@ -21,6 +21,7 @@ export interface PecaPart {
   id: string;
   name: string;
   size?: string;
+  desc?: string;
   price: string;
   sold: boolean;
 }
@@ -149,6 +150,7 @@ export const SCHEMA_LIMITS = {
   PARTS_MAX_ITEMS: 8,
   PART_NAME_MAX: 80,
   PART_SIZE_MAX: 30,
+  PART_DESC_MAX: 160,
   PART_PRICE_MAX: 30,
   ALLOWED_CATEGORIES: [
     'achadinhos',
@@ -177,6 +179,7 @@ export const STORE_INFO = {
   whatsappNumber: '5521966713263',
   whatsappDisplay: '(21) 96671-3263',
   adminEmail: 'denisejesusdasilva1988@gmail.com',
+  publicUrl: 'https://denisejesusdasilva1988-afk.github.io/Denise-Jesus-Moda-Sustent-vel-Boutique-/',
   defaultLogo: `${ASSET_BASE}src/assets/images/logo_denise_jesus_1796219655404.jpg`,
 };
 
