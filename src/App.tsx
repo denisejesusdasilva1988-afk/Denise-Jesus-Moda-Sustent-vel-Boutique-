@@ -442,6 +442,39 @@ export default function App() {
     showToast('success', 'Sessão de gerenciamento encerrada.');
   };
 
+  const handleReauthGoogle = async (): Promise<boolean> => {
+    const cred = await signInWithPopup(auth, googleProvider);
+    const signedUser = cred.user;
+    await signedUser.getIdToken(true);
+    const matchesOwner =
+      (signedUser.email || '').toLowerCase() === STORE_INFO.adminEmail.toLowerCase() &&
+      signedUser.emailVerified;
+
+    let hasAdminDoc = false;
+    if (!matchesOwner) {
+      try {
+        const snap = await getDoc(doc(db, 'admins', signedUser.uid));
+        hasAdminDoc = snap.exists() && signedUser.emailVerified;
+      } catch {
+        hasAdminDoc = false;
+      }
+    }
+
+    if (matchesOwner || hasAdminDoc) {
+      setUser(signedUser);
+      setIsAdmin(true);
+      setIsAdminMode(true);
+      return true;
+    }
+
+    await signOut(auth);
+    setIsAdmin(false);
+    setIsAdminMode(false);
+    throw new Error(
+      `Essa conta não é a administradora. Entre com ${STORE_INFO.adminEmail}.`,
+    );
+  };
+
   const openNewPecaModal = (category: PecaCategory = 'vestidos', badge = '') => {
     setEditingItem(null);
     setFormDefaultCategory(category);
@@ -461,8 +494,8 @@ export default function App() {
     sold: boolean;
   }) => {
     const activeUser = auth.currentUser || user;
-    if (!activeUser || !isAdmin) {
-      throw new Error('Entre como administradora para salvar alterações.');
+    if (!activeUser) {
+      throw new Error('Sua sessão foi encerrada. Reconecte com o Google para publicar.');
     }
 
     let claimVerified = activeUser.emailVerified;
@@ -479,8 +512,12 @@ export default function App() {
 
     if (!claimVerified) {
       throw new Error(
-        'Sua conta atual não está autenticada pelo Google. Toque em Sair do Gerenciar no topo e entre novamente com o Google.',
+        'Sua conta atual não está autenticada pelo Google. Toque no botão abaixo para entrar com o Google sem perder suas fotos.',
       );
+    }
+
+    if (!isAdmin && claimEmail !== STORE_INFO.adminEmail.toLowerCase()) {
+      throw new Error('Entre com a conta Google da loja para salvar alterações.');
     }
 
     const safeTitle = (payload.title.trim() || 'Peça da Vitrine').slice(0, SCHEMA_LIMITS.TITLE_MAX);
@@ -1171,6 +1208,7 @@ export default function App() {
           setEditingItem(null);
         }}
         onSave={handleSavePeca}
+        onReauthGoogle={handleReauthGoogle}
       />
 
       <ProductDetailModal

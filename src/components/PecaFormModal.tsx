@@ -47,6 +47,7 @@ interface PecaFormModalProps {
     parts: PecaPart[];
     sold: boolean;
   }) => Promise<void>;
+  onReauthGoogle?: () => Promise<boolean>;
 }
 
 const createPartId = (index: number) =>
@@ -59,6 +60,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
   defaultBadgeText = '',
   onClose,
   onSave,
+  onReauthGoogle,
 }) => {
   const [title, setTitle] = useState('');
   const [size, setSize] = useState('');
@@ -73,6 +75,8 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
   const [videoUrlInput, setVideoUrlInput] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [showConvertToSingleHint, setShowConvertToSingleHint] = useState(false);
+  const [showReauthHint, setShowReauthHint] = useState(false);
+  const [isReauthing, setIsReauthing] = useState(false);
   const [videoNote, setVideoNote] = useState<string | null>(null);
   const [videoProgress, setVideoProgress] = useState<number | null>(null);
   const [isProcessingMedia, setIsProcessingMedia] = useState(false);
@@ -107,6 +111,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
     setVideoUrlInput('');
     setErrorMsg(null);
     setShowConvertToSingleHint(false);
+    setShowReauthHint(false);
     setVideoNote(null);
     setVideoProgress(null);
   }, [isOpen, editingItem, defaultCategory, defaultBadgeText]);
@@ -219,7 +224,8 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
     }
 
     const hasInlineVideo = media.some((m) => m.type === 'video' && m.src.startsWith('data:video/'));
-    const photoTargetChars = hasInlineVideo ? 46000 : 76000;
+    const projectedCount = Math.min(SCHEMA_LIMITS.MEDIA_MAX_ITEMS, media.length + files.length);
+    const photoTargetChars = hasInlineVideo ? 44000 : projectedCount >= 6 ? 56000 : 72000;
     const partLabel = (part.name.trim() || 'Peça do conjunto').slice(0, SCHEMA_LIMITS.MEDIA_LABEL_MAX);
 
     setErrorMsg(null);
@@ -227,23 +233,34 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
     try {
       const selected = files.slice(0, remainingSlots);
       const compressed: MediaItem[] = [];
+      let failedCount = 0;
       for (const file of selected) {
-        const dataUrl = await compressImageToDataUrl(file, 840, 0.74, photoTargetChars);
-        compressed.push({
-          type: 'image',
-          src: dataUrl,
-          partId: part.id,
-          label: partLabel,
-        });
+        try {
+          const dataUrl = await compressImageToDataUrl(file, 820, 0.72, photoTargetChars);
+          compressed.push({
+            type: 'image',
+            src: dataUrl,
+            partId: part.id,
+            label: partLabel,
+          });
+        } catch {
+          failedCount += 1;
+        }
       }
-      setMedia((prev) => [...prev, ...compressed].slice(0, SCHEMA_LIMITS.MEDIA_MAX_ITEMS));
-      if (files.length > remainingSlots) {
+      if (compressed.length > 0) {
+        setMedia((prev) => [...prev, ...compressed].slice(0, SCHEMA_LIMITS.MEDIA_MAX_ITEMS));
+      }
+      if (failedCount > 0 && compressed.length === 0) {
+        setErrorMsg('Não foi possível carregar a foto selecionada. Tente outra imagem (JPG/PNG).');
+      } else if (failedCount > 0) {
+        setErrorMsg(
+          `${compressed.length} foto(s) carregada(s), mas ${failedCount} arquivo(s) não pôde ser lido pelo celular.`,
+        );
+      } else if (files.length > remainingSlots) {
         setErrorMsg(
           `Apenas ${remainingSlots} foto(s) adicionada(s) para respeitar o limite de ${SCHEMA_LIMITS.MEDIA_MAX_ITEMS} mídias.`,
         );
       }
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Erro ao processar fotos.');
     } finally {
       setIsProcessingMedia(false);
     }
@@ -279,25 +296,37 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
     }
 
     const hasInlineVideo = media.some((m) => m.type === 'video' && m.src.startsWith('data:video/'));
-    const photoTargetChars = hasInlineVideo ? 46000 : 76000;
+    const projectedCount = Math.min(SCHEMA_LIMITS.MEDIA_MAX_ITEMS, media.length + files.length);
+    const photoTargetChars = hasInlineVideo ? 44000 : projectedCount >= 6 ? 56000 : 72000;
 
     setErrorMsg(null);
     setIsProcessingMedia(true);
     try {
       const selected = files.slice(0, remainingSlots);
       const compressed: MediaItem[] = [];
+      let failedCount = 0;
       for (const file of selected) {
-        const dataUrl = await compressImageToDataUrl(file, 840, 0.74, photoTargetChars);
-        compressed.push({ type: 'image', src: dataUrl });
+        try {
+          const dataUrl = await compressImageToDataUrl(file, 820, 0.72, photoTargetChars);
+          compressed.push({ type: 'image', src: dataUrl });
+        } catch {
+          failedCount += 1;
+        }
       }
-      setMedia((prev) => [...prev, ...compressed].slice(0, SCHEMA_LIMITS.MEDIA_MAX_ITEMS));
-      if (files.length > remainingSlots) {
+      if (compressed.length > 0) {
+        setMedia((prev) => [...prev, ...compressed].slice(0, SCHEMA_LIMITS.MEDIA_MAX_ITEMS));
+      }
+      if (failedCount > 0 && compressed.length === 0) {
+        setErrorMsg('Não foi possível carregar as fotos selecionadas. Tente imagens em JPG/PNG.');
+      } else if (failedCount > 0) {
+        setErrorMsg(
+          `${compressed.length} foto(s) carregada(s), mas ${failedCount} arquivo(s) não pôde ser lido pelo celular.`,
+        );
+      } else if (files.length > remainingSlots) {
         setErrorMsg(
           `Apenas ${remainingSlots} foto(s) adicionada(s) para respeitar o limite de ${SCHEMA_LIMITS.MEDIA_MAX_ITEMS} mídias.`,
         );
       }
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Erro ao processar fotos.');
     } finally {
       setIsProcessingMedia(false);
     }
@@ -479,6 +508,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
 
     setErrorMsg(null);
     setShowConvertToSingleHint(false);
+    setShowReauthHint(false);
     setIsSaving(true);
     try {
       await onSave({
@@ -494,9 +524,38 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
       });
       onClose();
     } catch (err) {
-      setErrorMsg(formatSaveErrorMessage(err));
+      const formatted = formatSaveErrorMessage(err);
+      setErrorMsg(formatted);
+      const lower = formatted.toLowerCase();
+      if (
+        lower.includes('sessão') ||
+        lower.includes('google') ||
+        lower.includes('autenticada') ||
+        lower.includes('verif:') ||
+        lower.includes('permission')
+      ) {
+        setShowReauthHint(true);
+      }
     } finally {
       setIsSaving(false);
+    }
+  };
+
+  const handleReauthAndRetry = async () => {
+    if (!onReauthGoogle || isReauthing || isSaving) return;
+    setIsReauthing(true);
+    try {
+      const ok = await onReauthGoogle();
+      if (ok) {
+        await submitWithMode(isSetMode);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (!msg.includes('popup-closed-by-user')) {
+        setErrorMsg(msg || 'Não foi possível renovar o login Google. Tente novamente.');
+      }
+    } finally {
+      setIsReauthing(false);
     }
   };
 
@@ -1059,18 +1118,32 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
               className="p-3 rounded-xl bg-[#FEE2E2] border border-[#FCA5A5] text-[#991B1B] text-xs font-medium space-y-2"
             >
               <p>{errorMsg}</p>
-              {showConvertToSingleHint && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsSetMode(false);
-                    void submitWithMode(false);
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#991B1B] text-white text-[11px] font-semibold cursor-pointer"
-                >
-                  Salvar como Peça Única agora
-                </button>
-              )}
+              <div className="flex flex-wrap gap-2">
+                {showReauthHint && onReauthGoogle && (
+                  <button
+                    type="button"
+                    disabled={isReauthing || isSaving}
+                    onClick={() => void handleReauthAndRetry()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#3B4A38] text-white text-[11px] font-semibold cursor-pointer disabled:opacity-60"
+                  >
+                    {isReauthing
+                      ? 'Conectando Google...'
+                      : 'Renovar Login Google e Publicar (sem perder fotos)'}
+                  </button>
+                )}
+                {showConvertToSingleHint && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsSetMode(false);
+                      void submitWithMode(false);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#991B1B] text-white text-[11px] font-semibold cursor-pointer"
+                  >
+                    Salvar como Peça Única agora
+                  </button>
+                )}
+              </div>
             </div>
           )}
 

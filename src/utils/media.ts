@@ -619,14 +619,14 @@ export function formatSaveErrorMessage(err: unknown): string {
   }
   if (lower.includes('permission') || lower.includes('missing or insufficient')) {
     if (emailVerified === false) {
-      return 'Sua conta atual não está autenticada pelo Google. Toque em Sair no painel da loja e entre novamente usando o botão do Google.';
+      return 'Sua conta atual não está autenticada pelo Google. Toque no botão abaixo para entrar com o Google e publicar sem perder suas fotos.';
     }
     const detailParts = [
       operationType ? `op:${operationType}` : '',
       path ? `alvo:${path}` : '',
     ].filter(Boolean);
     const detailSuffix = detailParts.length > 0 ? ` (${detailParts.join(' · ')})` : '';
-    return `Sua sessão de administradora precisava ser renovada ou algum campo ultrapassou o limite. Feche, toque em Sair e entre novamente com o Google em Gerenciar Loja.${detailSuffix}`;
+    return `O login de administradora expirou ou algum campo ultrapassou o limite. Toque no botão verde abaixo para renovar o Google e publicar sem perder suas fotos.${detailSuffix}`;
   }
   if (lower.includes('quota')) {
     return 'O limite diário gratuito de gravações foi atingido. Tente novamente amanhã.';
