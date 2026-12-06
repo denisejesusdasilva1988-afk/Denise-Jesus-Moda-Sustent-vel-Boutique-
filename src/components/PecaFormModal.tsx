@@ -26,6 +26,7 @@ import {
   formatSaveErrorMessage,
   normalizeVideoUrlInput,
   parseVideoSource,
+  shrinkImageDataUrl,
   sumPartsPrice,
 } from '../utils/media';
 
@@ -218,7 +219,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
     }
 
     const hasInlineVideo = media.some((m) => m.type === 'video' && m.src.startsWith('data:video/'));
-    const photoTargetChars = hasInlineVideo ? 58000 : 80000;
+    const photoTargetChars = hasInlineVideo ? 46000 : 76000;
     const partLabel = (part.name.trim() || 'Peça do conjunto').slice(0, SCHEMA_LIMITS.MEDIA_LABEL_MAX);
 
     setErrorMsg(null);
@@ -278,7 +279,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
     }
 
     const hasInlineVideo = media.some((m) => m.type === 'video' && m.src.startsWith('data:video/'));
-    const photoTargetChars = hasInlineVideo ? 58000 : 80000;
+    const photoTargetChars = hasInlineVideo ? 46000 : 76000;
 
     setErrorMsg(null);
     setIsProcessingMedia(true);
@@ -318,7 +319,14 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
     setIsProcessingMedia(true);
     try {
       const result = await compressVideoToDataUrl(file, (pct) => setVideoProgress(pct));
-      setMedia((prev) => [...prev, { type: 'video', src: result.dataUrl }]);
+      const shrunkExisting = await Promise.all(
+        media.map(async (m) =>
+          m.type === 'image' && m.src.startsWith('data:image/')
+            ? { ...m, src: await shrinkImageDataUrl(m.src, 720, 46000) }
+            : m,
+        ),
+      );
+      setMedia([...shrunkExisting, { type: 'video', src: result.dataUrl }]);
       if (result.trimmed) {
         setVideoNote(
           `Vídeo otimizado (${Math.round(result.usedDurationSec)}s iniciais) pronto para a vitrine!`,
@@ -430,21 +438,34 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
       'R$ 10,00'
     ).slice(0, SCHEMA_LIMITS.PRICE_MAX);
 
-    const finalMedia = useSetMode
+    let finalMedia = useSetMode
       ? workingMedia
       : workingMedia.map((m) => ({ type: m.type, src: m.src }));
 
-    const payloadSizeBytes = new Blob([
-      JSON.stringify({
-        title: cleanTitle,
-        size: cleanSize,
-        price: cleanPrice,
-        desc: cleanDesc,
-        badgeText: cleanBadge,
-        media: finalMedia,
-        parts: finalParts,
-      }),
-    ]).size;
+    const measureBytes = (mediaList: MediaItem[]) =>
+      new Blob([
+        JSON.stringify({
+          title: cleanTitle,
+          size: cleanSize,
+          price: cleanPrice,
+          desc: cleanDesc,
+          badgeText: cleanBadge,
+          media: mediaList,
+          parts: finalParts,
+        }),
+      ]).size;
+
+    let payloadSizeBytes = measureBytes(finalMedia);
+    if (payloadSizeBytes > 860000) {
+      finalMedia = await Promise.all(
+        finalMedia.map(async (m) =>
+          m.type === 'image' && m.src.startsWith('data:image/')
+            ? { ...m, src: await shrinkImageDataUrl(m.src, 680, 42000) }
+            : m,
+        ),
+      );
+      payloadSizeBytes = measureBytes(finalMedia);
+    }
 
     if (payloadSizeBytes > 860000) {
       setErrorMsg(
@@ -641,7 +662,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
                           )}
                         </button>
                       )}
-                      {parts.length > 2 && (
+                      {parts.length > 1 && (
                         <button
                           type="button"
                           onClick={() => handleRemovePart(idx)}
@@ -913,7 +934,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
                   <span>Subir Vídeo do Celular</span>
                 </span>
                 <span className="text-[10px] font-normal text-[#666B62]">
-                  Clipe rápido automático (até 6s)
+                  Clipe automático (até 15s)
                 </span>
                 <input
                   type="file"
@@ -950,7 +971,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
             </div>
 
             <p className="text-[11px] text-[#666B62] leading-relaxed">
-              Vídeos do celular são compactados (6s iniciais sem áudio). Para vídeo completo com som e zero peso na loja, poste no Instagram Reels, YouTube ou Google Drive e cole o link acima.
+              Vídeos do celular são compactados (até 15s sem áudio). Para vídeo ainda maior com som e zero peso na loja, poste no Instagram Reels, YouTube ou Google Drive e cole o link acima.
             </p>
 
             {videoNote && (

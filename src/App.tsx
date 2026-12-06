@@ -465,18 +465,22 @@ export default function App() {
       throw new Error('Entre como administradora para salvar alterações.');
     }
 
-    if (!activeUser.emailVerified) {
-      try {
-        await activeUser.reload();
-        await activeUser.getIdToken(true);
-      } catch {
-        // Check status below
+    let claimVerified = activeUser.emailVerified;
+    let claimEmail = (activeUser.email || '').toLowerCase();
+    try {
+      const tokenResult = await activeUser.getIdTokenResult(true);
+      claimVerified = tokenResult.claims.email_verified === true;
+      if (typeof tokenResult.claims.email === 'string') {
+        claimEmail = tokenResult.claims.email.toLowerCase();
       }
-      if (!activeUser.emailVerified) {
-        throw new Error(
-          'Sua conta atual não está autenticada pelo Google. Toque em Sair e entre novamente com o Google em Gerenciar Loja.',
-        );
-      }
+    } catch {
+      // Fallback to activeUser flags if offline
+    }
+
+    if (!claimVerified) {
+      throw new Error(
+        'Sua conta atual não está autenticada pelo Google. Toque em Sair do Gerenciar no topo e entre novamente com o Google.',
+      );
     }
 
     const safeTitle = (payload.title.trim() || 'Peça da Vitrine').slice(0, SCHEMA_LIMITS.TITLE_MAX);
@@ -508,6 +512,27 @@ export default function App() {
         price: (p.price.trim() || 'R$ 10,00').slice(0, SCHEMA_LIMITS.PART_PRICE_MAX),
         sold: Boolean(p.sold),
       }));
+
+    const maxMediaLen = sanitizedMedia.reduce((max, m) => Math.max(max, m.src.length), 0);
+    if (maxMediaLen > SCHEMA_LIMITS.MEDIA_SRC_MAX_CHARS) {
+      throw new Error(
+        'Uma das fotos ou o vídeo ultrapassou o limite individual. Tente escolher uma foto menor ou um link de vídeo.',
+      );
+    }
+
+    const approxKB = Math.round(
+      new Blob([
+        JSON.stringify({
+          title: safeTitle,
+          size: safeSize,
+          price: safePrice,
+          desc: safeDesc,
+          badgeText: safeBadge,
+          media: sanitizedMedia,
+          parts: sanitizedParts,
+        }),
+      ]).size / 1024,
+    );
 
     const runWrite = async () => {
       if (editingItem) {
@@ -544,6 +569,24 @@ export default function App() {
       }
     };
 
+    const throwWithDiag = (err: unknown): never => {
+      try {
+        handleFirestoreError(
+          err,
+          editingItem ? OperationType.UPDATE : OperationType.CREATE,
+          editingItem ? `pecas/${editingItem.id}` : 'pecas',
+        );
+      } catch (wrapped) {
+        const rawMsg = wrapped instanceof Error ? wrapped.message : String(wrapped);
+        if (rawMsg.toLowerCase().includes('permission')) {
+          throw new Error(
+            `${formatSaveErrorMessage(wrapped)} [verif:${claimVerified} · adminEmail:${claimEmail === STORE_INFO.adminEmail.toLowerCase()} · partes:${sanitizedParts.length} · midias:${sanitizedMedia.length} · ${approxKB}KB]`,
+          );
+        }
+        throw wrapped;
+      }
+    };
+
     try {
       await runWrite();
     } catch (firstErr) {
@@ -554,18 +597,10 @@ export default function App() {
           await runWrite();
           return;
         } catch (retryErr) {
-          handleFirestoreError(
-            retryErr,
-            editingItem ? OperationType.UPDATE : OperationType.CREATE,
-            editingItem ? `pecas/${editingItem.id}` : 'pecas',
-          );
+          throwWithDiag(retryErr);
         }
       }
-      handleFirestoreError(
-        firstErr,
-        editingItem ? OperationType.UPDATE : OperationType.CREATE,
-        editingItem ? `pecas/${editingItem.id}` : 'pecas',
-      );
+      throwWithDiag(firstErr);
     }
   };
 

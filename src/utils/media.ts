@@ -1,5 +1,62 @@
 import { Peca, PecaPart, SCHEMA_LIMITS, STORE_INFO } from '../types';
 
+function renderImageToTargetDataUrl(
+  img: HTMLImageElement,
+  maxDimension: number,
+  initialQuality: number,
+  targetMaxChars: number,
+): string {
+  let { width, height } = img;
+  if (width > maxDimension || height > maxDimension) {
+    if (width > height) {
+      height = Math.round((height * maxDimension) / width);
+      width = maxDimension;
+    } else {
+      width = Math.round((width * maxDimension) / height);
+      height = maxDimension;
+    }
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, width);
+  canvas.height = Math.max(1, height);
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('Navegador não suporta processamento de imagem.');
+  }
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+  let quality = initialQuality;
+  let dataUrl = canvas.toDataURL('image/jpeg', quality);
+
+  while (dataUrl.length > targetMaxChars && quality > 0.35) {
+    quality -= 0.08;
+    dataUrl = canvas.toDataURL('image/jpeg', quality);
+  }
+
+  if (dataUrl.length > targetMaxChars && Math.max(canvas.width, canvas.height) > 600) {
+    const scale = 600 / Math.max(canvas.width, canvas.height);
+    const smallCanvas = document.createElement('canvas');
+    smallCanvas.width = Math.max(1, Math.round(canvas.width * scale));
+    smallCanvas.height = Math.max(1, Math.round(canvas.height * scale));
+    const smallCtx = smallCanvas.getContext('2d');
+    if (smallCtx) {
+      smallCtx.fillStyle = '#FFFFFF';
+      smallCtx.fillRect(0, 0, smallCanvas.width, smallCanvas.height);
+      smallCtx.drawImage(canvas, 0, 0, smallCanvas.width, smallCanvas.height);
+      dataUrl = smallCanvas.toDataURL('image/jpeg', 0.62);
+    }
+  }
+
+  if (dataUrl.length > SCHEMA_LIMITS.MEDIA_SRC_MAX_CHARS) {
+    throw new Error('A imagem continuou muito grande após compressão. Tente outra foto.');
+  }
+
+  return dataUrl;
+}
+
 export async function compressImageToDataUrl(
   file: File,
   maxDimension = 860,
@@ -7,67 +64,65 @@ export async function compressImageToDataUrl(
   targetMaxChars = 84000,
 ): Promise<string> {
   return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Não foi possível ler a imagem selecionada.'));
-    reader.onload = () => {
-      const img = new Image();
-      img.onerror = () => reject(new Error('Arquivo de imagem inválido ou corrompido.'));
-      img.onload = () => {
-        let { width, height } = img;
-        if (width > maxDimension || height > maxDimension) {
-          if (width > height) {
-            height = Math.round((height * maxDimension) / width);
-            width = maxDimension;
-          } else {
-            width = Math.round((width * maxDimension) / height);
-            height = maxDimension;
+    const loadFromDataUrl = () => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Não foi possível ler a imagem selecionada.'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('Arquivo de imagem inválido ou corrompido.'));
+        img.onload = () => {
+          try {
+            resolve(renderImageToTargetDataUrl(img, maxDimension, initialQuality, targetMaxChars));
+          } catch (err) {
+            reject(err instanceof Error ? err : new Error('Erro ao processar imagem.'));
           }
-        }
-
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.max(1, width);
-        canvas.height = Math.max(1, height);
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          reject(new Error('Navegador não suporta processamento de imagem.'));
-          return;
-        }
-        ctx.fillStyle = '#FFFFFF';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-
-        let quality = initialQuality;
-        let dataUrl = canvas.toDataURL('image/jpeg', quality);
-
-        while (dataUrl.length > targetMaxChars && quality > 0.35) {
-          quality -= 0.08;
-          dataUrl = canvas.toDataURL('image/jpeg', quality);
-        }
-
-        if (dataUrl.length > targetMaxChars && canvas.width > 640) {
-          const scale = 640 / Math.max(canvas.width, canvas.height);
-          const smallCanvas = document.createElement('canvas');
-          smallCanvas.width = Math.max(1, Math.round(canvas.width * scale));
-          smallCanvas.height = Math.max(1, Math.round(canvas.height * scale));
-          const smallCtx = smallCanvas.getContext('2d');
-          if (smallCtx) {
-            smallCtx.fillStyle = '#FFFFFF';
-            smallCtx.fillRect(0, 0, smallCanvas.width, smallCanvas.height);
-            smallCtx.drawImage(canvas, 0, 0, smallCanvas.width, smallCanvas.height);
-            dataUrl = smallCanvas.toDataURL('image/jpeg', 0.65);
-          }
-        }
-
-        if (dataUrl.length > SCHEMA_LIMITS.MEDIA_SRC_MAX_CHARS) {
-          reject(new Error('A imagem continuou muito grande após compressão. Tente outra foto.'));
-          return;
-        }
-
-        resolve(dataUrl);
+        };
+        img.src = String(reader.result);
       };
-      img.src = String(reader.result);
+      reader.readAsDataURL(file);
     };
-    reader.readAsDataURL(file);
+
+    if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+      const objectUrl = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        URL.revokeObjectURL(objectUrl);
+        try {
+          resolve(renderImageToTargetDataUrl(img, maxDimension, initialQuality, targetMaxChars));
+        } catch (err) {
+          reject(err instanceof Error ? err : new Error('Erro ao processar imagem.'));
+        }
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(objectUrl);
+        loadFromDataUrl();
+      };
+      img.src = objectUrl;
+    } else {
+      loadFromDataUrl();
+    }
+  });
+}
+
+export async function shrinkImageDataUrl(
+  dataUrl: string,
+  maxDimension = 720,
+  targetMaxChars = 48000,
+): Promise<string> {
+  if (!dataUrl.startsWith('data:image/') || dataUrl.length <= targetMaxChars) {
+    return dataUrl;
+  }
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onerror = () => resolve(dataUrl);
+    img.onload = () => {
+      try {
+        resolve(renderImageToTargetDataUrl(img, maxDimension, 0.68, targetMaxChars));
+      } catch {
+        resolve(dataUrl);
+      }
+    };
+    img.src = dataUrl;
   });
 }
 
@@ -230,8 +285,8 @@ async function transcodeVideoClip(
 
     stream = captureFn.call(canvas, options.fps);
     const videoBitsPerSecond = Math.max(
-      85000,
-      Math.min(280000, Math.floor((options.targetBytes * 8) / Math.max(usedDurationSec, 1.5))),
+      90000,
+      Math.min(260000, Math.floor((options.targetBytes * 8) / Math.max(usedDurationSec, 2))),
     );
 
     const { recorder, mimeType } = createSafeMediaRecorder(stream, videoBitsPerSecond);
@@ -350,8 +405,8 @@ export async function compressVideoToDataUrl(
   file: File,
   onProgress?: (percent: number) => void,
 ): Promise<VideoCompressionResult> {
-  // Fast path if the user already picked a tiny video under ~290 KB
-  if (file.size <= 290 * 1024) {
+  // Fast path if the user already picked a tiny video under ~310 KB
+  if (file.size <= 310 * 1024) {
     onProgress?.(50);
     const directUrl = await blobToDataUrl(file);
     if (directUrl.length <= SCHEMA_LIMITS.MEDIA_SRC_MAX_CHARS) {
@@ -367,30 +422,30 @@ export async function compressVideoToDataUrl(
 
   onProgress?.(4);
   const firstPass = await transcodeVideoClip(file, {
-    maxDimension: 360,
-    maxDurationSec: 6,
-    targetBytes: 195000,
-    fps: 16,
+    maxDimension: 320,
+    maxDurationSec: 15,
+    targetBytes: 285000,
+    fps: 12,
     onProgress,
   });
 
-  if (firstPass.dataUrl.length <= SCHEMA_LIMITS.MEDIA_SRC_MAX_CHARS - 15000) {
+  if (firstPass.dataUrl.length <= SCHEMA_LIMITS.MEDIA_SRC_MAX_CHARS - 12000) {
     return firstPass;
   }
 
-  // Fallback pass for dense footage so it stays comfortably under Firestore limits
+  // Fallback pass for dense footage so up to 11s stays comfortably under Firestore limits
   onProgress?.(5);
   const compactPass = await transcodeVideoClip(file, {
-    maxDimension: 280,
-    maxDurationSec: 4,
-    targetBytes: 145000,
-    fps: 14,
+    maxDimension: 260,
+    maxDurationSec: 11,
+    targetBytes: 220000,
+    fps: 10,
     onProgress,
   });
 
   if (compactPass.dataUrl.length > SCHEMA_LIMITS.MEDIA_SRC_MAX_CHARS) {
     throw new Error(
-      'Este vídeo continuou pesado após a compactação. Envie um clipe de 3 a 4 segundos ou cole o link do YouTube, Reels ou Google Drive abaixo.',
+      'Este vídeo continuou pesado após a compactação. Envie um clipe de até 10 segundos ou cole o link do YouTube, Reels ou Google Drive abaixo.',
     );
   }
 
