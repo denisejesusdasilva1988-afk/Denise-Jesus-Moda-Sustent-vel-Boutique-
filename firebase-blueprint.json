@@ -53,7 +53,7 @@
         },
         "media": {
           "type": "array",
-          "description": "Lista de fotos e/ou vídeo da peça (máximo 10 itens, podendo vincular partId e label a uma parte específica do conjunto)"
+          "description": "Lista de fotos e/ou vídeo da peça (máximo 15 itens, podendo vincular partId e label a uma parte específica do conjunto)"
         },
         "parts": {
           "type": "array",

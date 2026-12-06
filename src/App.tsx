@@ -949,7 +949,7 @@ export default function App() {
             <div className="flex flex-wrap items-center justify-between gap-4 mb-5">
               <div>
                 <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#3B4A38] mb-1">
-                  Curadoria Especial · Até 10 fotos por peça
+                  Curadoria Especial · Até 15 fotos por peça
                 </p>
                 <h2 className="font-serif text-2xl sm:text-3xl font-bold text-[#293527]">
                   Achadinhos Raros
@@ -992,7 +992,7 @@ export default function App() {
             ) : (
               <div className="bg-[#F7F3EB] border border-dashed border-[#E2D9C8] rounded-xl p-6 text-center">
                 <p className="text-sm text-[#666B62] max-w-lg mx-auto leading-relaxed">
-                  Aqui ficam as peças especiais com até 10 fotos, etiqueta{' '}
+                  Aqui ficam as peças especiais com até 15 fotos, etiqueta{' '}
                   <strong className="text-[#293527]">Achadinho Raro</strong> sobre a foto, botão de{' '}
                   <strong className="text-[#293527]">Vendido</strong> e exclusão direta.
                 </p>

@@ -128,7 +128,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
     if (media.length === 0) return 0;
     const payloadStr = JSON.stringify({ title, size, price, desc, badgeText, media, parts });
     const bytes = new Blob([payloadStr]).size;
-    return Math.min(100, Math.round((bytes / 860000) * 100));
+    return Math.min(100, Math.round((bytes / 920000) * 100));
   }, [title, size, price, desc, badgeText, media, parts]);
 
   if (!isOpen) return null;
@@ -225,7 +225,13 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
 
     const hasInlineVideo = media.some((m) => m.type === 'video' && m.src.startsWith('data:video/'));
     const projectedCount = Math.min(SCHEMA_LIMITS.MEDIA_MAX_ITEMS, media.length + files.length);
-    const photoTargetChars = hasInlineVideo ? 44000 : projectedCount >= 6 ? 56000 : 72000;
+    const photoTargetChars = hasInlineVideo
+      ? 40000
+      : projectedCount >= 11
+        ? 38000
+        : projectedCount >= 6
+          ? 52000
+          : 72000;
     const partLabel = (part.name.trim() || 'Peça do conjunto').slice(0, SCHEMA_LIMITS.MEDIA_LABEL_MAX);
 
     setErrorMsg(null);
@@ -297,7 +303,13 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
 
     const hasInlineVideo = media.some((m) => m.type === 'video' && m.src.startsWith('data:video/'));
     const projectedCount = Math.min(SCHEMA_LIMITS.MEDIA_MAX_ITEMS, media.length + files.length);
-    const photoTargetChars = hasInlineVideo ? 44000 : projectedCount >= 6 ? 56000 : 72000;
+    const photoTargetChars = hasInlineVideo
+      ? 40000
+      : projectedCount >= 11
+        ? 38000
+        : projectedCount >= 6
+          ? 52000
+          : 72000;
 
     setErrorMsg(null);
     setIsProcessingMedia(true);
@@ -485,7 +497,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
       ]).size;
 
     let payloadSizeBytes = measureBytes(finalMedia);
-    if (payloadSizeBytes > 860000) {
+    if (payloadSizeBytes > 920000) {
       finalMedia = await Promise.all(
         finalMedia.map(async (m) =>
           m.type === 'image' && m.src.startsWith('data:image/')
@@ -496,7 +508,18 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
       payloadSizeBytes = measureBytes(finalMedia);
     }
 
-    if (payloadSizeBytes > 860000) {
+    if (payloadSizeBytes > 920000) {
+      finalMedia = await Promise.all(
+        finalMedia.map(async (m) =>
+          m.type === 'image' && m.src.startsWith('data:image/')
+            ? { ...m, src: await shrinkImageDataUrl(m.src, 580, 30000) }
+            : m,
+        ),
+      );
+      payloadSizeBytes = measureBytes(finalMedia);
+    }
+
+    if (payloadSizeBytes > 920000) {
       setErrorMsg(
         'As fotos e o vídeo juntos ultrapassaram o limite de tamanho deste anúncio. Remova 1 foto ou troque o vídeo por um link e tente novamente.',
       );
@@ -941,7 +964,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
             />
           </div>
 
-          {/* Media Upload Area (up to 10 photos/videos) */}
+          {/* Media Upload Area (up to 15 photos/videos) */}
           <div className="space-y-3 pt-1">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-semibold text-[#293527]">
@@ -976,7 +999,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <label className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-dashed border-[#3B4A38] bg-[#F7F3EB] text-[#3B4A38] text-xs font-semibold hover:bg-[#EAE2D3] transition-colors cursor-pointer">
                 <ImagePlus className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>Selecionar até 10 Fotos</span>
+                <span>Selecionar até 15 Fotos</span>
                 <input
                   type="file"
                   accept="image/*"

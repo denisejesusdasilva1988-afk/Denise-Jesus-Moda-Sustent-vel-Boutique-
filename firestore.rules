@@ -117,7 +117,7 @@ service cloud.firestore {
         && data.desc is string && data.desc.size() <= 300
         && (!('badgeText' in data) || (data.badgeText is string && data.badgeText.size() <= 40))
         && data.sold is bool
-        && data.media is list && data.media.size() >= 1 && data.media.size() <= 10
+        && data.media is list && data.media.size() >= 1 && data.media.size() <= 15
         && isValidMediaItem(data.media[0])
         && (data.media.size() < 2 || isValidMediaItem(data.media[1]))
         && (data.media.size() < 3 || isValidMediaItem(data.media[2]))
@@ -128,6 +128,11 @@ service cloud.firestore {
         && (data.media.size() < 8 || isValidMediaItem(data.media[7]))
         && (data.media.size() < 9 || isValidMediaItem(data.media[8]))
         && (data.media.size() < 10 || isValidMediaItem(data.media[9]))
+        && (data.media.size() < 11 || isValidMediaItem(data.media[10]))
+        && (data.media.size() < 12 || isValidMediaItem(data.media[11]))
+        && (data.media.size() < 13 || isValidMediaItem(data.media[12]))
+        && (data.media.size() < 14 || isValidMediaItem(data.media[13]))
+        && (data.media.size() < 15 || isValidMediaItem(data.media[14]))
         && (!('parts' in data) || isValidPartsList(data.parts))
         && isValidId(data.ownerId)
         && data.createdAt is timestamp
