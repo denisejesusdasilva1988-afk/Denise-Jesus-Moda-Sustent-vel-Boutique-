@@ -87,24 +87,43 @@ function blobToDataUrl(blob: Blob): Promise<string> {
   });
 }
 
-function pickSupportedVideoMimeType(): string | undefined {
+function pickSupportedVideoMimeTypes(): (string | undefined)[] {
   if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') {
-    return undefined;
+    return [undefined];
   }
   const candidates = [
+    'video/webm;codecs=vp8',
+    'video/webm',
+    'video/webm;codecs=vp9',
     'video/mp4;codecs=avc1',
     'video/mp4',
-    'video/webm;codecs=vp8',
-    'video/webm;codecs=vp9',
-    'video/webm',
   ];
-  return candidates.find((type) => {
+  const supported = candidates.filter((type) => {
     try {
       return MediaRecorder.isTypeSupported(type);
     } catch {
       return false;
     }
   });
+  return [...supported, undefined];
+}
+
+function createSafeMediaRecorder(
+  stream: MediaStream,
+  videoBitsPerSecond: number,
+): { recorder: MediaRecorder; mimeType?: string } {
+  const types = pickSupportedVideoMimeTypes();
+  for (const mimeType of types) {
+    try {
+      const recorder = mimeType
+        ? new MediaRecorder(stream, { mimeType, videoBitsPerSecond })
+        : new MediaRecorder(stream, { videoBitsPerSecond });
+      return { recorder, mimeType };
+    } catch {
+      // Try next codec candidate
+    }
+  }
+  return { recorder: new MediaRecorder(stream) };
 }
 
 async function transcodeVideoClip(
@@ -119,16 +138,21 @@ async function transcodeVideoClip(
 ): Promise<VideoCompressionResult> {
   if (typeof MediaRecorder === 'undefined') {
     throw new Error(
-      'Seu navegador não suporta compactação automática de vídeo. Cole um link do YouTube, Instagram Reels ou Google Drive abaixo.',
+      'Este navegador não permite compactar vídeo direto. Cole um link do YouTube, Instagram Reels ou Google Drive abaixo.',
     );
   }
 
   const objectUrl = URL.createObjectURL(file);
   const video = document.createElement('video');
   video.muted = true;
+  video.defaultMuted = true;
   video.playsInline = true;
+  video.setAttribute('muted', '');
   video.setAttribute('playsinline', 'true');
   video.preload = 'auto';
+  video.style.cssText =
+    'position:fixed;left:-9999px;top:-9999px;width:2px;height:2px;opacity:0.001;pointer-events:none;';
+  document.body.appendChild(video);
   video.src = objectUrl;
 
   let stream: MediaStream | null = null;
@@ -139,15 +163,21 @@ async function transcodeVideoClip(
       const timer = window.setTimeout(() => {
         if (!settled) {
           settled = true;
-          reject(new Error('Tempo esgotado ao abrir o vídeo. Tente outro arquivo ou use um link.'));
+          reject(
+            new Error(
+              'Demorou muito para abrir este vídeo. Tente um clipe mais curto ou cole o link do Reels / YouTube / Google Drive abaixo.',
+            ),
+          );
         }
-      }, 20000);
+      }, 15000);
 
       const finish = () => {
         if (settled) return;
-        settled = true;
-        window.clearTimeout(timer);
-        resolve();
+        if (video.readyState >= 2 || (video.videoWidth > 0 && video.videoHeight > 0)) {
+          settled = true;
+          window.clearTimeout(timer);
+          resolve();
+        }
       };
 
       video.onloadeddata = finish;
@@ -156,7 +186,11 @@ async function transcodeVideoClip(
         if (settled) return;
         settled = true;
         window.clearTimeout(timer);
-        reject(new Error('Formato de vídeo não suportado neste navegador.'));
+        reject(
+          new Error(
+            'Não foi possível ler o formato desse vídeo no celular. Dica: poste no Instagram Reels, YouTube ou Google Drive e cole o link abaixo.',
+          ),
+        );
       };
     });
 
@@ -195,15 +229,12 @@ async function transcodeVideoClip(
     const trimmed = rawDuration > options.maxDurationSec + 0.35;
 
     stream = captureFn.call(canvas, options.fps);
-    const mimeType = pickSupportedVideoMimeType();
     const videoBitsPerSecond = Math.max(
       85000,
-      Math.min(340000, Math.floor((options.targetBytes * 8) / Math.max(usedDurationSec, 1.5))),
+      Math.min(280000, Math.floor((options.targetBytes * 8) / Math.max(usedDurationSec, 1.5))),
     );
 
-    const recorder = mimeType
-      ? new MediaRecorder(stream, { mimeType, videoBitsPerSecond })
-      : new MediaRecorder(stream, { videoBitsPerSecond });
+    const { recorder, mimeType } = createSafeMediaRecorder(stream, videoBitsPerSecond);
 
     const chunks: Blob[] = [];
     recorder.ondataavailable = (ev) => {
@@ -217,7 +248,12 @@ async function transcodeVideoClip(
         const finalType = mimeType || chunks[0]?.type || 'video/webm';
         resolve(new Blob(chunks, { type: finalType }));
       };
-      recorder.onerror = () => reject(new Error('Falha ao compactar o vídeo selecionado.'));
+      recorder.onerror = () =>
+        reject(
+          new Error(
+            'Não foi possível gravar a versão leve deste vídeo. Tente usar um link do Reels, YouTube ou Google Drive.',
+          ),
+        );
     });
 
     if (video.currentTime > 0.05) {
@@ -233,6 +269,7 @@ async function transcodeVideoClip(
     const startTime = performance.now();
     const maxMs = usedDurationSec * 1000;
     let stopped = false;
+    let drawnFrames = 1;
 
     const stopRecording = () => {
       if (stopped) return;
@@ -247,7 +284,7 @@ async function transcodeVideoClip(
       const safetyTimer = window.setTimeout(() => {
         stopRecording();
         resolve();
-      }, maxMs + 400);
+      }, maxMs + 450);
 
       let lastDraw = 0;
       const frameInterval = 1000 / options.fps;
@@ -269,6 +306,7 @@ async function transcodeVideoClip(
 
         if (now - lastDraw >= frameInterval * 0.8) {
           ctx.drawImage(video, 0, 0, width, height);
+          drawnFrames += 1;
           lastDraw = now;
         }
 
@@ -280,6 +318,12 @@ async function transcodeVideoClip(
     });
 
     const recordedBlob = await recordedBlobPromise;
+    if (recordedBlob.size < 1000 || drawnFrames < 2) {
+      throw new Error(
+        'Não foi possível gerar o vídeo neste aparelho. Dica: suba o vídeo no Instagram Reels, YouTube ou Google Drive e cole o link abaixo.',
+      );
+    }
+
     options.onProgress?.(98);
     const dataUrl = await blobToDataUrl(recordedBlob);
     options.onProgress?.(100);
@@ -294,6 +338,7 @@ async function transcodeVideoClip(
     video.pause();
     video.removeAttribute('src');
     video.load();
+    video.remove();
     if (stream) {
       stream.getTracks().forEach((track) => track.stop());
     }
@@ -322,10 +367,10 @@ export async function compressVideoToDataUrl(
 
   onProgress?.(4);
   const firstPass = await transcodeVideoClip(file, {
-    maxDimension: 420,
-    maxDurationSec: 8,
-    targetBytes: 255000,
-    fps: 18,
+    maxDimension: 360,
+    maxDurationSec: 6,
+    targetBytes: 195000,
+    fps: 16,
     onProgress,
   });
 
@@ -333,19 +378,19 @@ export async function compressVideoToDataUrl(
     return firstPass;
   }
 
-  // Fallback pass for dense footage so it always fits safely inside Firestore
+  // Fallback pass for dense footage so it stays comfortably under Firestore limits
   onProgress?.(5);
   const compactPass = await transcodeVideoClip(file, {
-    maxDimension: 320,
-    maxDurationSec: 5,
-    targetBytes: 185000,
-    fps: 15,
+    maxDimension: 280,
+    maxDurationSec: 4,
+    targetBytes: 145000,
+    fps: 14,
     onProgress,
   });
 
   if (compactPass.dataUrl.length > SCHEMA_LIMITS.MEDIA_SRC_MAX_CHARS) {
     throw new Error(
-      'Este vídeo continuou acima do limite após compactação. Envie um clipe mais curto (3 a 5s) ou cole o link do YouTube, Instagram Reels ou Google Drive abaixo.',
+      'Este vídeo continuou pesado após a compactação. Envie um clipe de 3 a 4 segundos ou cole o link do YouTube, Reels ou Google Drive abaixo.',
     );
   }
 
@@ -356,6 +401,23 @@ export type ParsedVideoSource =
   | { kind: 'native'; src: string }
   | { kind: 'embed'; provider: string; embedUrl: string; externalUrl: string }
   | { kind: 'external'; provider: string; externalUrl: string };
+
+export function normalizeVideoUrlInput(rawInput: string): string | null {
+  const trimmed = rawInput.trim();
+  if (!trimmed) return null;
+
+  // Extract first http(s) URL if pasted alongside share text from Instagram/YouTube/TikTok
+  const urlMatch = trimmed.match(/https?:\/\/[^\s]+/i);
+  let candidate = urlMatch ? urlMatch[0].replace(/[),.;]+$/, '') : trimmed;
+
+  if (!/^https?:\/\//i.test(candidate) && !candidate.startsWith('data:')) {
+    if (/^(www\.)?(youtu\.be|youtube\.com|instagram\.com|drive\.google\.com|tiktok\.com|vm\.tiktok\.com|vimeo\.com|fb\.watch|facebook\.com)\//i.test(candidate)) {
+      candidate = `https://${candidate}`;
+    }
+  }
+
+  return isValidMediaUrl(candidate) ? candidate : null;
+}
 
 export function parseVideoSource(src: string): ParsedVideoSource {
   const trimmed = src.trim();
@@ -408,9 +470,9 @@ export function parseVideoSource(src: string): ParsedVideoSource {
       }
     }
 
-    // Instagram Reels / Posts
-    if (host === 'instagram.com') {
-      const igMatch = path.match(/^\/(reel|reels|p)\/([a-zA-Z0-9_-]+)/);
+    // Instagram Reels / Posts (also supports /username/reel/CODE/)
+    if (host.endsWith('instagram.com')) {
+      const igMatch = path.match(/\/(reel|reels|p)\/([a-zA-Z0-9_-]+)/);
       if (igMatch) {
         const type = igMatch[1] === 'p' ? 'p' : 'reel';
         const code = igMatch[2];
@@ -421,6 +483,21 @@ export function parseVideoSource(src: string): ParsedVideoSource {
           externalUrl: trimmed,
         };
       }
+      return { kind: 'external', provider: 'Instagram', externalUrl: trimmed };
+    }
+
+    // TikTok
+    if (host.endsWith('tiktok.com')) {
+      const ttMatch = path.match(/\/video\/(\d+)/);
+      if (ttMatch) {
+        return {
+          kind: 'embed',
+          provider: 'TikTok',
+          embedUrl: `https://www.tiktok.com/embed/v2/${ttMatch[1]}`,
+          externalUrl: trimmed,
+        };
+      }
+      return { kind: 'external', provider: 'TikTok', externalUrl: trimmed };
     }
 
     // Vimeo
@@ -452,6 +529,38 @@ export function isValidMediaUrl(url: string): boolean {
   } catch {
     return false;
   }
+}
+
+export function formatSaveErrorMessage(err: unknown): string {
+  if (!(err instanceof Error)) {
+    return 'Não foi possível salvar agora. Verifique sua conexão e tente novamente.';
+  }
+
+  let raw = err.message || '';
+  if (raw.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(raw) as { error?: string };
+      if (parsed.error) raw = parsed.error;
+    } catch {
+      // Keep original message if not JSON
+    }
+  }
+
+  const lower = raw.toLowerCase();
+  if (lower.includes('exceeds') || lower.includes('maximum size') || lower.includes('too large')) {
+    return 'As fotos e o vídeo juntos ultrapassaram o tamanho máximo deste anúncio. Remova 1 foto ou troque o vídeo por um link e tente novamente.';
+  }
+  if (lower.includes('permission') || lower.includes('missing or insufficient')) {
+    return 'Sua sessão de administradora precisava ser renovada ou algum campo ultrapassou o limite. Feche, saia e entre novamente em Gerenciar Loja.';
+  }
+  if (lower.includes('quota')) {
+    return 'O limite diário gratuito de gravações foi atingido. Tente novamente amanhã.';
+  }
+  if (lower.includes('offline') || lower.includes('network') || lower.includes('unavailable')) {
+    return 'Sem conexão no momento. Verifique sua internet e toque em Publicar novamente.';
+  }
+
+  return raw || 'Não foi possível salvar a peça. Tente novamente.';
 }
 
 export function buildWhatsAppLink(phone: string, message: string): string {

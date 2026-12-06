@@ -23,7 +23,8 @@ import {
 import {
   compressImageToDataUrl,
   compressVideoToDataUrl,
-  isValidMediaUrl,
+  formatSaveErrorMessage,
+  normalizeVideoUrlInput,
   parseVideoSource,
   sumPartsPrice,
 } from '../utils/media';
@@ -66,9 +67,11 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
   const [badgeText, setBadgeText] = useState('');
   const [media, setMedia] = useState<MediaItem[]>([]);
   const [isSetMode, setIsSetMode] = useState(false);
+  const [autoSyncSetPrice, setAutoSyncSetPrice] = useState(true);
   const [parts, setParts] = useState<PecaPart[]>([]);
   const [videoUrlInput, setVideoUrlInput] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [showConvertToSingleHint, setShowConvertToSingleHint] = useState(false);
   const [videoNote, setVideoNote] = useState<string | null>(null);
   const [videoProgress, setVideoProgress] = useState<number | null>(null);
   const [isProcessingMedia, setIsProcessingMedia] = useState(false);
@@ -87,6 +90,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
       setMedia(editingItem.media || []);
       setIsSetMode(existingParts.length > 0);
       setParts(existingParts.map((p) => ({ ...p })));
+      setAutoSyncSetPrice(false);
     } else {
       setTitle('');
       setSize('');
@@ -97,24 +101,39 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
       setMedia([]);
       setIsSetMode(false);
       setParts([]);
+      setAutoSyncSetPrice(true);
     }
     setVideoUrlInput('');
     setErrorMsg(null);
+    setShowConvertToSingleHint(false);
     setVideoNote(null);
     setVideoProgress(null);
   }, [isOpen, editingItem, defaultCategory, defaultBadgeText]);
 
   const partsTotalPrice = useMemo(() => sumPartsPrice(parts), [parts]);
+
+  useEffect(() => {
+    if (isSetMode && autoSyncSetPrice && partsTotalPrice) {
+      setPrice(partsTotalPrice);
+    }
+  }, [isSetMode, autoSyncSetPrice, partsTotalPrice]);
+
   const estimatedCapacityPct = useMemo(() => {
     if (media.length === 0) return 0;
-    const bytes = JSON.stringify({ media, parts }).length;
-    return Math.min(100, Math.round((bytes / 940000) * 100));
-  }, [media, parts]);
+    const payloadStr = JSON.stringify({ title, size, price, desc, badgeText, media, parts });
+    const bytes = new Blob([payloadStr]).size;
+    return Math.min(100, Math.round((bytes / 860000) * 100));
+  }, [title, size, price, desc, badgeText, media, parts]);
 
   if (!isOpen) return null;
 
   const handleEnableSetMode = () => {
     setIsSetMode(true);
+    setShowConvertToSingleHint(false);
+    setErrorMsg(null);
+    if (!editingItem) {
+      setAutoSyncSetPrice(true);
+    }
     setParts((prev) => {
       if (prev.length > 0) return prev;
       return [
@@ -147,6 +166,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
       return;
     }
     setErrorMsg(null);
+    setShowConvertToSingleHint(false);
     setParts((prev) => [
       ...prev,
       {
@@ -179,19 +199,22 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
       return;
     }
 
+    const hasInlineVideo = media.some((m) => m.type === 'video' && m.src.startsWith('data:video/'));
+    const photoTargetChars = hasInlineVideo ? 58000 : 80000;
+
     setErrorMsg(null);
     setIsProcessingMedia(true);
     try {
       const selected = files.slice(0, remainingSlots);
       const compressed: MediaItem[] = [];
       for (const file of selected) {
-        const dataUrl = await compressImageToDataUrl(file, 840, 0.74, 82000);
+        const dataUrl = await compressImageToDataUrl(file, 840, 0.74, photoTargetChars);
         compressed.push({ type: 'image', src: dataUrl });
       }
       setMedia((prev) => [...prev, ...compressed].slice(0, SCHEMA_LIMITS.MEDIA_MAX_ITEMS));
       if (files.length > remainingSlots) {
         setErrorMsg(
-          `Apenas ${remainingSlots} foto(s) adicionada(s) para respeitar o limite de ${SCHEMA_LIMITS.MEDIA_MAX_ITEMS} fotos.`,
+          `Apenas ${remainingSlots} foto(s) adicionada(s) para respeitar o limite de ${SCHEMA_LIMITS.MEDIA_MAX_ITEMS} mídias.`,
         );
       }
     } catch (err) {
@@ -220,10 +243,10 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
       setMedia((prev) => [...prev, { type: 'video', src: result.dataUrl }]);
       if (result.trimmed) {
         setVideoNote(
-          `Vídeo otimizado com os ${Math.round(result.usedDurationSec)}s iniciais para abrir rápido no celular de todas as clientes.`,
+          `Vídeo otimizado (${Math.round(result.usedDurationSec)}s iniciais) pronto para a vitrine!`,
         );
       } else {
-        setVideoNote('Vídeo otimizado e pronto! Agora toque em Publicar.');
+        setVideoNote('Vídeo otimizado e anexado com sucesso!');
       }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Erro ao processar vídeo.');
@@ -234,10 +257,14 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
   };
 
   const handleAddVideoUrl = () => {
-    const trimmed = videoUrlInput.trim();
-    if (!trimmed) return;
-    if (!isValidMediaUrl(trimmed)) {
-      setErrorMsg('Informe um link de vídeo válido iniciando com https://');
+    const raw = videoUrlInput.trim();
+    if (!raw) return;
+
+    const normalized = normalizeVideoUrlInput(raw);
+    if (!normalized) {
+      setErrorMsg(
+        'Não reconheci esse link. Cole o endereço completo começando com https:// (YouTube, Reels ou Google Drive).',
+      );
       return;
     }
     if (media.length >= SCHEMA_LIMITS.MEDIA_MAX_ITEMS) {
@@ -245,19 +272,17 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
       return;
     }
     setErrorMsg(null);
-    setMedia((prev) => [...prev, { type: 'video', src: trimmed }]);
+    setMedia((prev) => [...prev, { type: 'video', src: normalized }]);
     setVideoUrlInput('');
+    setVideoNote('Link de vídeo anexado! Agora pode publicar.');
   };
 
   const handleRemoveMedia = (index: number) => {
     setMedia((prev) => prev.filter((_, idx) => idx !== index));
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitWithMode = async (useSetMode: boolean) => {
     const cleanTitle = title.trim().slice(0, SCHEMA_LIMITS.TITLE_MAX);
-    const cleanSize = (size.trim() || 'Tamanho Único').slice(0, SCHEMA_LIMITS.SIZE_MAX);
-    const cleanPrice = (price.trim() || 'R$ 10,00').slice(0, SCHEMA_LIMITS.PRICE_MAX);
     const cleanDesc = desc.trim().slice(0, SCHEMA_LIMITS.DESC_MAX);
     const cleanBadge = badgeText.trim().slice(0, SCHEMA_LIMITS.BADGE_MAX);
 
@@ -265,13 +290,31 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
       setErrorMsg('Informe o nome da peça ou conjunto.');
       return;
     }
-    if (media.length === 0) {
+
+    // Auto-attach a pasted video URL even if user tapped "Publicar" directly without tapping "Anexar Link"
+    let workingMedia = [...media];
+    if (videoUrlInput.trim()) {
+      const normalized = normalizeVideoUrlInput(videoUrlInput);
+      if (!normalized) {
+        setErrorMsg(
+          'O link de vídeo digitado parece inválido. Confira o link ou limpe o campo antes de publicar.',
+        );
+        return;
+      }
+      if (workingMedia.length < SCHEMA_LIMITS.MEDIA_MAX_ITEMS) {
+        workingMedia = [...workingMedia, { type: 'video', src: normalized }];
+        setMedia(workingMedia);
+        setVideoUrlInput('');
+      }
+    }
+
+    if (workingMedia.length === 0) {
       setErrorMsg('Adicione pelo menos 1 foto ou vídeo para publicar na vitrine.');
       return;
     }
 
     let finalParts: PecaPart[] = [];
-    if (isSetMode) {
+    if (useSetMode) {
       finalParts = parts
         .map((p, idx) => ({
           id: /^[a-zA-Z0-9_-]+$/.test(p.id) ? p.id.slice(0, 64) : createPartId(idx),
@@ -284,17 +327,46 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
         .filter((p) => p.name.length > 0);
 
       if (finalParts.length < 2) {
+        setShowConvertToSingleHint(true);
         setErrorMsg(
-          'No modo Conjunto, preencha o nome de pelo menos 2 partes (ou mude para Peça Única).',
+          'No modo Conjunto, preencha o nome de pelo menos 2 partes — ou toque abaixo para salvar como Peça Única.',
         );
         return;
       }
     }
 
-    const totalSize = JSON.stringify({ media, parts: finalParts }).length;
-    if (totalSize > 940000) {
+    const derivedSetSizes = Array.from(
+      new Set(finalParts.map((p) => p.size || '').filter((s) => s.length > 0)),
+    ).join(' / ');
+
+    const cleanSize = (
+      size.trim() ||
+      (useSetMode && derivedSetSizes ? derivedSetSizes : 'Tamanho Único')
+    ).slice(0, SCHEMA_LIMITS.SIZE_MAX);
+
+    const computedSum = useSetMode ? sumPartsPrice(finalParts) : null;
+    const cleanPrice = (
+      (useSetMode && autoSyncSetPrice && computedSum) ||
+      price.trim() ||
+      computedSum ||
+      'R$ 10,00'
+    ).slice(0, SCHEMA_LIMITS.PRICE_MAX);
+
+    const payloadSizeBytes = new Blob([
+      JSON.stringify({
+        title: cleanTitle,
+        size: cleanSize,
+        price: cleanPrice,
+        desc: cleanDesc,
+        badgeText: cleanBadge,
+        media: workingMedia,
+        parts: finalParts,
+      }),
+    ]).size;
+
+    if (payloadSizeBytes > 860000) {
       setErrorMsg(
-        'As fotos e o vídeo juntos ultrapassaram o espaço deste anúncio. Remova 1 ou 2 fotos (ou use um link de vídeo) para publicar.',
+        'As fotos e o vídeo juntos ultrapassaram o limite de tamanho deste anúncio. Remova 1 foto ou troque o vídeo por um link e tente novamente.',
       );
       return;
     }
@@ -303,6 +375,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
       finalParts.length > 0 ? finalParts.every((p) => p.sold) : editingItem ? editingItem.sold : false;
 
     setErrorMsg(null);
+    setShowConvertToSingleHint(false);
     setIsSaving(true);
     try {
       await onSave({
@@ -312,20 +385,21 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
         category,
         desc: cleanDesc,
         badgeText: cleanBadge,
-        media,
+        media: workingMedia,
         parts: finalParts,
         sold: nextSold,
       });
       onClose();
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error
-          ? err.message
-          : 'Erro ao salvar peça na nuvem. Verifique sua conexão e permissão de administradora.',
-      );
+      setErrorMsg(formatSaveErrorMessage(err));
     } finally {
       setIsSaving(false);
     }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitWithMode(isSetMode);
   };
 
   return (
@@ -355,12 +429,16 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
           <div className="bg-[#F7F3EB] border border-[#E2D9C8] rounded-xl p-3">
             <p className="text-xs font-semibold text-[#293527] mb-2 flex items-center gap-1.5">
               <Layers className="w-3.5 h-3.5 text-[#3B4A38]" aria-hidden="true" />
-              <span>Tipo de Anúncio</span>
+              <span>O que você está cadastrando?</span>
             </p>
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
-                onClick={() => setIsSetMode(false)}
+                onClick={() => {
+                  setIsSetMode(false);
+                  setShowConvertToSingleHint(false);
+                  setErrorMsg(null);
+                }}
                 className={`py-2 px-3 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
                   !isSetMode
                     ? 'bg-[#3B4A38] border-[#3B4A38] text-white'
@@ -378,14 +456,14 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
                     : 'bg-white border-[#E2D9C8] text-[#293527] hover:bg-[#EAE2D3]'
                 }`}
               >
-                Conjunto (2, 3+ partes)
+                Conjunto (2+ peças)
               </button>
             </div>
           </div>
 
           <div>
             <label htmlFor="peca-title" className="block text-xs font-semibold text-[#293527] mb-1.5">
-              {isSetMode ? 'Nome do Conjunto / Look Completo *' : 'Nome da Peça *'}
+              {isSetMode ? 'Nome do Conjunto / Look *' : 'Nome da Peça *'}
             </label>
             <input
               id="peca-title"
@@ -395,7 +473,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
               onChange={(e) => setTitle(e.target.value)}
               placeholder={
                 isSetMode
-                  ? 'Ex: Look Verão (Blusa + Saia + Sandália + Bolsa)'
+                  ? 'Ex: Look Verão (Blusa + Short) ou Conjunto Zara'
                   : 'Ex: Bolsa La Spezia em Couro ou Vestido Midi'
               }
               className="w-full px-3.5 py-2.5 rounded-xl border border-[#E2D9C8] bg-white text-sm text-[#2D312B] focus:outline-none focus:border-[#3B4A38]"
@@ -403,58 +481,18 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label htmlFor="peca-size" className="block text-xs font-semibold text-[#293527] mb-1.5">
-                {isSetMode ? 'Tamanhos (Resumo)' : 'Tamanho'}
-              </label>
-              <input
-                id="peca-size"
-                type="text"
-                maxLength={SCHEMA_LIMITS.SIZE_MAX}
-                value={size}
-                onChange={(e) => setSize(e.target.value)}
-                placeholder={isSetMode ? 'Ex: Roupas M · Sapato 37' : 'Ex: Tam. M ou Único'}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-[#E2D9C8] bg-white text-sm text-[#2D312B] focus:outline-none focus:border-[#3B4A38]"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="peca-price" className="block text-xs font-semibold text-[#293527] mb-1.5">
-                {isSetMode ? 'Preço Conjunto Completo' : 'Preço'}
-              </label>
-              <input
-                id="peca-price"
-                type="text"
-                maxLength={SCHEMA_LIMITS.PRICE_MAX}
-                value={price}
-                onChange={(e) => setPrice(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-[#E2D9C8] bg-white text-sm text-[#2D312B] tabular-nums focus:outline-none focus:border-[#3B4A38]"
-              />
-            </div>
-          </div>
-
-          {/* Partes do Conjunto */}
+          {/* Partes do Conjunto — logo após o título para preencher rápido */}
           {isSetMode && (
             <div className="bg-[#F7F3EB] border border-[#C5A059] rounded-xl p-3.5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <p className="text-xs font-bold text-[#293527]">
-                    Partes do Conjunto ({parts.length}/{SCHEMA_LIMITS.PARTS_MAX_ITEMS})
+                    Peças do Conjunto ({parts.length}/{SCHEMA_LIMITS.PARTS_MAX_ITEMS})
                   </p>
                   <p className="text-[11px] text-[#666B62]">
-                    A cliente pode comprar o conjunto todo ou escolher só as partes que quiser.
+                    O preço total soma sozinho. Preencha só o que quiser em cada peça.
                   </p>
                 </div>
-                {partsTotalPrice && (
-                  <button
-                    type="button"
-                    onClick={() => setPrice(partsTotalPrice)}
-                    className="text-[11px] font-semibold text-[#3B4A38] underline hover:text-[#293527] cursor-pointer"
-                  >
-                    Usar soma ({partsTotalPrice}) no preço total
-                  </button>
-                )}
               </div>
 
               {/* Quick preset buttons */}
@@ -485,45 +523,52 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
                     }`}
                   >
                     <div className="flex items-center gap-2">
+                      <span className="text-[11px] font-bold text-[#3B4A38] shrink-0">
+                        {idx + 1}ª
+                      </span>
                       <input
                         type="text"
                         maxLength={SCHEMA_LIMITS.PART_NAME_MAX}
                         value={part.name}
                         onChange={(e) => handleUpdatePart(idx, { name: e.target.value })}
-                        placeholder={`Parte ${idx + 1} (ex: Parte de cima, Sandália...)`}
+                        placeholder={`Nome (ex: Blusa, Saia, Sandália...)`}
                         aria-label={`Nome da parte ${idx + 1}`}
                         className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs text-[#2D312B] focus:outline-none focus:border-[#3B4A38]"
                       />
-                      <button
-                        type="button"
-                        onClick={() => handleUpdatePart(idx, { sold: !part.sold })}
-                        className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-semibold border cursor-pointer shrink-0 ${
-                          part.sold
-                            ? 'bg-[#991B1B] text-white border-[#991B1B]'
-                            : 'bg-[#FEF3C7] text-[#92400E] border-[#F59E0B] hover:bg-[#FDE68A]'
-                        }`}
-                        title={part.sold ? 'Reativar esta parte' : 'Marcar só esta parte como vendida'}
-                      >
-                        {part.sold ? (
-                          <>
-                            <RotateCcw className="w-3 h-3" aria-hidden="true" />
-                            <span>Vendido</span>
-                          </>
-                        ) : (
-                          <>
-                            <Check className="w-3 h-3" aria-hidden="true" />
-                            <span>Disponível</span>
-                          </>
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleRemovePart(idx)}
-                        aria-label={`Remover parte ${idx + 1}`}
-                        className="p-1.5 rounded-lg text-[#991B1B] hover:bg-[#FEE2E2] cursor-pointer shrink-0"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                      </button>
+                      {editingItem && (
+                        <button
+                          type="button"
+                          onClick={() => handleUpdatePart(idx, { sold: !part.sold })}
+                          className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-semibold border cursor-pointer shrink-0 ${
+                            part.sold
+                              ? 'bg-[#991B1B] text-white border-[#991B1B]'
+                              : 'bg-[#FEF3C7] text-[#92400E] border-[#F59E0B] hover:bg-[#FDE68A]'
+                          }`}
+                          title={part.sold ? 'Reativar esta parte' : 'Marcar só esta parte como vendida'}
+                        >
+                          {part.sold ? (
+                            <>
+                              <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                              <span>Vendido</span>
+                            </>
+                          ) : (
+                            <>
+                              <Check className="w-3 h-3" aria-hidden="true" />
+                              <span>Disp.</span>
+                            </>
+                          )}
+                        </button>
+                      )}
+                      {parts.length > 2 && (
+                        <button
+                          type="button"
+                          onClick={() => handleRemovePart(idx)}
+                          aria-label={`Remover parte ${idx + 1}`}
+                          className="p-1.5 rounded-lg text-[#991B1B] hover:bg-[#FEE2E2] cursor-pointer shrink-0"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                      )}
                     </div>
 
                     <div className="grid grid-cols-2 gap-2">
@@ -532,7 +577,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
                         maxLength={SCHEMA_LIMITS.PART_SIZE_MAX}
                         value={part.size || ''}
                         onChange={(e) => handleUpdatePart(idx, { size: e.target.value })}
-                        placeholder="Tam. (ex: M, 37, Único)"
+                        placeholder="Tamanho (ex: M, 37)"
                         aria-label={`Tamanho da parte ${idx + 1}`}
                         className="px-2.5 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs text-[#2D312B] focus:outline-none focus:border-[#3B4A38]"
                       />
@@ -552,7 +597,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
                       maxLength={SCHEMA_LIMITS.PART_DESC_MAX}
                       value={part.desc || ''}
                       onChange={(e) => handleUpdatePart(idx, { desc: e.target.value })}
-                      placeholder="Descrição desta parte (cor, tecido, detalhe — opcional)"
+                      placeholder="Detalhe dessa peça (cor, tecido — opcional)"
                       aria-label={`Descrição da parte ${idx + 1}`}
                       className="w-full px-2.5 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs text-[#2D312B] focus:outline-none focus:border-[#3B4A38]"
                     />
@@ -567,10 +612,58 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
                 className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg border border-dashed border-[#3B4A38] bg-white text-xs font-semibold text-[#3B4A38] hover:bg-[#EAE2D3] disabled:opacity-50 cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Adicionar Outra Parte</span>
+                <span>Adicionar Mais Uma Peça ao Conjunto</span>
               </button>
             </div>
           )}
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="peca-size" className="block text-xs font-semibold text-[#293527] mb-1.5">
+                {isSetMode ? 'Tamanhos (opcional)' : 'Tamanho'}
+              </label>
+              <input
+                id="peca-size"
+                type="text"
+                maxLength={SCHEMA_LIMITS.SIZE_MAX}
+                value={size}
+                onChange={(e) => setSize(e.target.value)}
+                placeholder={isSetMode ? 'Preenche sozinho' : 'Ex: Tam. M ou Único'}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[#E2D9C8] bg-white text-sm text-[#2D312B] focus:outline-none focus:border-[#3B4A38]"
+              />
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between gap-1 mb-1.5">
+                <label htmlFor="peca-price" className="block text-xs font-semibold text-[#293527]">
+                  {isSetMode ? 'Preço Completo' : 'Preço'}
+                </label>
+                {isSetMode && !autoSyncSetPrice && partsTotalPrice && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAutoSyncSetPrice(true);
+                      setPrice(partsTotalPrice);
+                    }}
+                    className="text-[10px] font-semibold text-[#3B4A38] underline cursor-pointer"
+                  >
+                    Somar ({partsTotalPrice})
+                  </button>
+                )}
+              </div>
+              <input
+                id="peca-price"
+                type="text"
+                maxLength={SCHEMA_LIMITS.PRICE_MAX}
+                value={price}
+                onChange={(e) => {
+                  setAutoSyncSetPrice(false);
+                  setPrice(e.target.value);
+                }}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[#E2D9C8] bg-white text-sm text-[#2D312B] tabular-nums focus:outline-none focus:border-[#3B4A38]"
+              />
+            </div>
+          </div>
 
           <div>
             <label htmlFor="peca-category" className="block text-xs font-semibold text-[#293527] mb-1.5">
@@ -692,7 +785,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
                   <span>Subir Vídeo do Celular</span>
                 </span>
                 <span className="text-[10px] font-normal text-[#666B62]">
-                  Compactação automática (até 8s)
+                  Clipe rápido automático (até 6s)
                 </span>
                 <input
                   type="file"
@@ -711,10 +804,11 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
                   aria-hidden="true"
                 />
                 <input
-                  type="url"
+                  type="text"
+                  inputMode="url"
                   value={videoUrlInput}
                   onChange={(e) => setVideoUrlInput(e.target.value)}
-                  placeholder="Ou cole link (YouTube, Reels, Google Drive...)"
+                  placeholder="Ou cole link (Instagram Reels, YouTube, Drive...)"
                   className="w-full pl-8 pr-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs text-[#2D312B] focus:outline-none focus:border-[#3B4A38]"
                 />
               </div>
@@ -728,7 +822,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
             </div>
 
             <p className="text-[11px] text-[#666B62] leading-relaxed">
-              Dica: ao enviar vídeo direto do celular, ele é reduzido automaticamente (8s iniciais) para não pesar na vitrine — prefira deixar 1 foto na capa e até 4 ou 5 fotos junto. Para vídeos longos, cole um link do YouTube, Reels ou Google Drive.
+              Vídeos do celular são compactados (6s iniciais sem áudio). Para vídeo completo com som e zero peso na loja, poste no Instagram Reels, YouTube ou Google Drive e cole o link acima.
             </p>
 
             {videoNote && (
@@ -793,9 +887,21 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
           {errorMsg && (
             <div
               role="alert"
-              className="p-3 rounded-xl bg-[#FEE2E2] border border-[#FCA5A5] text-[#991B1B] text-xs font-medium"
+              className="p-3 rounded-xl bg-[#FEE2E2] border border-[#FCA5A5] text-[#991B1B] text-xs font-medium space-y-2"
             >
-              {errorMsg}
+              <p>{errorMsg}</p>
+              {showConvertToSingleHint && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsSetMode(false);
+                    void submitWithMode(false);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#991B1B] text-white text-[11px] font-semibold cursor-pointer"
+                >
+                  Salvar como Peça Única agora
+                </button>
+              )}
             </div>
           )}
 
