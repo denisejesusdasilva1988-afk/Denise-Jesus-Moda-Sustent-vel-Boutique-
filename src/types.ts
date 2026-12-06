@@ -15,6 +15,8 @@ export type FilterOption = 'todos' | PecaCategory | 'disponiveis';
 export interface MediaItem {
   type: 'image' | 'video';
   src: string;
+  partId?: string;
+  label?: string;
 }
 
 export interface PecaPart {
@@ -152,6 +154,7 @@ export const SCHEMA_LIMITS = {
   PART_SIZE_MAX: 30,
   PART_DESC_MAX: 160,
   PART_PRICE_MAX: 30,
+  MEDIA_LABEL_MAX: 80,
   ALLOWED_CATEGORIES: [
     'achadinhos',
     'moda-sustentavel',

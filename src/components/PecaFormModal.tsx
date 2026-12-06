@@ -181,11 +181,89 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
   };
 
   const handleUpdatePart = (index: number, patch: Partial<PecaPart>) => {
+    const targetPart = parts[index];
     setParts((prev) => prev.map((p, idx) => (idx === index ? { ...p, ...patch } : p)));
+    if (targetPart && typeof patch.name === 'string') {
+      const nextLabel = patch.name.trim().slice(0, SCHEMA_LIMITS.MEDIA_LABEL_MAX);
+      setMedia((prev) =>
+        prev.map((m) => (m.partId === targetPart.id ? { ...m, label: nextLabel } : m)),
+      );
+    }
   };
 
   const handleRemovePart = (index: number) => {
+    const removed = parts[index];
     setParts((prev) => prev.filter((_, idx) => idx !== index));
+    if (removed) {
+      setMedia((prev) =>
+        prev.map((m) =>
+          m.partId === removed.id ? { type: m.type, src: m.src } : m,
+        ),
+      );
+    }
+  };
+
+  const handlePartPhotoSelect = async (
+    part: PecaPart,
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (files.length === 0) return;
+
+    const remainingSlots = SCHEMA_LIMITS.MEDIA_MAX_ITEMS - media.length;
+    if (remainingSlots <= 0) {
+      setErrorMsg(`Máximo de ${SCHEMA_LIMITS.MEDIA_MAX_ITEMS} mídias por peça atingido.`);
+      return;
+    }
+
+    const hasInlineVideo = media.some((m) => m.type === 'video' && m.src.startsWith('data:video/'));
+    const photoTargetChars = hasInlineVideo ? 58000 : 80000;
+    const partLabel = (part.name.trim() || 'Peça do conjunto').slice(0, SCHEMA_LIMITS.MEDIA_LABEL_MAX);
+
+    setErrorMsg(null);
+    setIsProcessingMedia(true);
+    try {
+      const selected = files.slice(0, remainingSlots);
+      const compressed: MediaItem[] = [];
+      for (const file of selected) {
+        const dataUrl = await compressImageToDataUrl(file, 840, 0.74, photoTargetChars);
+        compressed.push({
+          type: 'image',
+          src: dataUrl,
+          partId: part.id,
+          label: partLabel,
+        });
+      }
+      setMedia((prev) => [...prev, ...compressed].slice(0, SCHEMA_LIMITS.MEDIA_MAX_ITEMS));
+      if (files.length > remainingSlots) {
+        setErrorMsg(
+          `Apenas ${remainingSlots} foto(s) adicionada(s) para respeitar o limite de ${SCHEMA_LIMITS.MEDIA_MAX_ITEMS} mídias.`,
+        );
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Erro ao processar fotos.');
+    } finally {
+      setIsProcessingMedia(false);
+    }
+  };
+
+  const handleAssignMediaPart = (mediaIdx: number, selectedPartId: string) => {
+    const matchedPart = parts.find((p) => p.id === selectedPartId);
+    setMedia((prev) =>
+      prev.map((m, idx) => {
+        if (idx !== mediaIdx) return m;
+        if (!matchedPart) {
+          return { type: m.type, src: m.src };
+        }
+        return {
+          type: m.type,
+          src: m.src,
+          partId: matchedPart.id,
+          label: (matchedPart.name.trim() || 'Peça do conjunto').slice(0, SCHEMA_LIMITS.MEDIA_LABEL_MAX),
+        };
+      }),
+    );
   };
 
   const handlePhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -352,6 +430,10 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
       'R$ 10,00'
     ).slice(0, SCHEMA_LIMITS.PRICE_MAX);
 
+    const finalMedia = useSetMode
+      ? workingMedia
+      : workingMedia.map((m) => ({ type: m.type, src: m.src }));
+
     const payloadSizeBytes = new Blob([
       JSON.stringify({
         title: cleanTitle,
@@ -359,7 +441,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
         price: cleanPrice,
         desc: cleanDesc,
         badgeText: cleanBadge,
-        media: workingMedia,
+        media: finalMedia,
         parts: finalParts,
       }),
     ]).size;
@@ -385,7 +467,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
         category,
         desc: cleanDesc,
         badgeText: cleanBadge,
-        media: workingMedia,
+        media: finalMedia,
         parts: finalParts,
         sold: nextSold,
       });
@@ -601,6 +683,52 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
                       aria-label={`Descrição da parte ${idx + 1}`}
                       className="w-full px-2.5 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs text-[#2D312B] focus:outline-none focus:border-[#3B4A38]"
                     />
+
+                    {/* Fotos individuais desta parte */}
+                    <div className="pt-1 flex flex-wrap items-center gap-2">
+                      <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-dashed border-[#3B4A38] bg-[#F7F3EB] text-[#3B4A38] text-[11px] font-semibold hover:bg-[#EAE2D3] cursor-pointer">
+                        <ImagePlus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span>+ Foto desta peça</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          multiple
+                          onChange={(e) => handlePartPhotoSelect(part, e)}
+                          disabled={isProcessingMedia}
+                          hidden
+                        />
+                      </label>
+
+                      {media
+                        .map((m, mIdx) => ({ m, mIdx }))
+                        .filter(({ m }) => m.partId === part.id)
+                        .map(({ m, mIdx }) => (
+                          <div
+                            key={`${part.id}-thumb-${mIdx}`}
+                            className="relative w-10 h-12 rounded-lg overflow-hidden border border-[#E2D9C8] bg-[#EAE2D3]"
+                          >
+                            {m.type === 'image' ? (
+                              <img
+                                src={m.src}
+                                alt={part.name || `Foto ${mIdx + 1}`}
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <div className="w-full h-full flex items-center justify-center bg-[#293527] text-white">
+                                <Video className="w-3.5 h-3.5" aria-hidden="true" />
+                              </div>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveMedia(mIdx)}
+                              aria-label="Remover foto desta parte"
+                              className="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-black/75 text-white flex items-center justify-center hover:bg-[#991B1B] cursor-pointer"
+                            >
+                              <X className="w-2.5 h-2.5" aria-hidden="true" />
+                            </button>
+                          </div>
+                        ))}
+                    </div>
                   </div>
                 ))}
               </div>
@@ -832,51 +960,71 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
             )}
 
             {media.length > 0 && (
-              <div className="grid grid-cols-5 gap-2 pt-1">
+              <div className="grid grid-cols-3 sm:grid-cols-5 gap-2 pt-1">
                 {media.map((m, idx) => {
                   const parsedVid = m.type === 'video' ? parseVideoSource(m.src) : null;
                   return (
-                    <div
-                      key={`${m.type}-${idx}`}
-                      className="relative aspect-[3/4] rounded-xl overflow-hidden bg-[#EAE2D3] border border-[#E2D9C8]"
-                    >
-                      {m.type === 'video' ? (
-                        parsedVid?.kind === 'native' ? (
-                          <div className="relative w-full h-full bg-black">
-                            <video
-                              src={parsedVid.src}
-                              muted
-                              playsInline
-                              preload="metadata"
-                              className="w-full h-full object-cover"
-                            />
-                            <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-black/75 text-white text-[9px] font-bold">
-                              Vídeo
-                            </span>
-                          </div>
+                    <div key={`${m.type}-${idx}`} className="space-y-1">
+                      <div className="relative aspect-[3/4] rounded-xl overflow-hidden bg-[#EAE2D3] border border-[#E2D9C8]">
+                        {m.type === 'video' ? (
+                          parsedVid?.kind === 'native' ? (
+                            <div className="relative w-full h-full bg-black">
+                              <video
+                                src={parsedVid.src}
+                                muted
+                                playsInline
+                                preload="metadata"
+                                className="w-full h-full object-cover"
+                              />
+                              <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-black/75 text-white text-[9px] font-bold">
+                                Vídeo
+                              </span>
+                            </div>
+                          ) : (
+                            <div className="w-full h-full flex flex-col items-center justify-center bg-[#293527] text-white p-1 text-center">
+                              <Video className="w-4 h-4 mb-1 text-[#C5A059]" aria-hidden="true" />
+                              <span className="text-[9px] font-semibold leading-tight">
+                                {parsedVid?.provider || 'Vídeo'}
+                              </span>
+                            </div>
+                          )
                         ) : (
-                          <div className="w-full h-full flex flex-col items-center justify-center bg-[#293527] text-white p-1 text-center">
-                            <Video className="w-4 h-4 mb-1 text-[#C5A059]" aria-hidden="true" />
-                            <span className="text-[9px] font-semibold leading-tight">
-                              {parsedVid?.provider || 'Vídeo'}
-                            </span>
-                          </div>
-                        )
-                      ) : (
-                        <img
-                          src={m.src}
-                          alt={`Prévia ${idx + 1}`}
-                          className="w-full h-full object-cover"
-                        />
+                          <img
+                            src={m.src}
+                            alt={`Prévia ${idx + 1}`}
+                            className="w-full h-full object-cover"
+                          />
+                        )}
+                        {m.label && (
+                          <span className="absolute bottom-1 left-1 right-1 truncate px-1.5 py-0.5 rounded bg-black/75 text-white text-[9px] font-semibold">
+                            {m.label}
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveMedia(idx)}
+                          aria-label={`Remover mídia ${idx + 1}`}
+                          className="absolute top-1 right-1 w-6 h-6 rounded-full bg-black/70 text-white flex items-center justify-center hover:bg-[#991B1B] cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" aria-hidden="true" />
+                        </button>
+                      </div>
+
+                      {isSetMode && parts.length > 0 && (
+                        <select
+                          value={m.partId || ''}
+                          onChange={(e) => handleAssignMediaPart(idx, e.target.value)}
+                          aria-label={`Peça da foto ${idx + 1}`}
+                          className="w-full px-1.5 py-1 rounded-lg border border-[#E2D9C8] bg-white text-[10px] font-medium text-[#293527] focus:outline-none focus:border-[#3B4A38]"
+                        >
+                          <option value="">Look completo</option>
+                          {parts.map((p, pIdx) => (
+                            <option key={p.id} value={p.id}>
+                              {pIdx + 1}ª {p.name.trim() || `Peça ${pIdx + 1}`}
+                            </option>
+                          ))}
+                        </select>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveMedia(idx)}
-                        aria-label={`Remover mídia ${idx + 1}`}
-                        className="absolute top-1 right-1 w-6 h-6 rounded-full bg-black/70 text-white flex items-center justify-center hover:bg-[#991B1B] cursor-pointer"
-                      >
-                        <Trash2 className="w-3 h-3" aria-hidden="true" />
-                      </button>
                     </div>
                   );
                 })}

@@ -138,6 +138,16 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           </span>
         )}
 
+        {currentMedia.label && currentMedia.label.trim().length > 0 && (
+          <span
+            className={`absolute left-2.5 z-10 px-2 py-0.5 rounded-md bg-black/75 text-white text-[10px] font-semibold pointer-events-none ${
+              availability.isSet && !availability.isFullySold ? 'bottom-9' : 'bottom-2.5'
+            }`}
+          >
+            {currentMedia.label}
+          </span>
+        )}
+
         {availability.isSet && !availability.isFullySold && (
           <span className="absolute bottom-2.5 left-2.5 z-10 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#FFFDF9]/95 text-[#293527] border border-[#E2D9C8] text-[10px] font-bold pointer-events-none">
             <Layers className="w-3 h-3 text-[#3B4A38]" aria-hidden="true" />

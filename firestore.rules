@@ -30,8 +30,8 @@ service cloud.firestore {
 
     function isAdmin() {
       return isVerifiedUser() && (
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
-        request.auth.token.email == 'denisejesusdasilva1988@gmail.com'
+        request.auth.token.email == 'denisejesusdasilva1988@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }
 
@@ -67,11 +67,13 @@ service cloud.firestore {
     function isValidMediaItem(item) {
       return item is map
         && item.keys().hasAll(['type', 'src'])
-        && item.keys().hasOnly(['type', 'src'])
+        && item.keys().hasOnly(['type', 'src', 'partId', 'label'])
         && item.type in ['image', 'video']
         && item.src is string
         && item.src.size() >= 1
-        && item.src.size() <= 450000;
+        && item.src.size() <= 450000
+        && (!('partId' in item) || (item.partId is string && (item.partId.size() == 0 || isValidId(item.partId))))
+        && (!('label' in item) || (item.label is string && item.label.size() <= 80));
     }
 
     function isValidPecaPart(part) {

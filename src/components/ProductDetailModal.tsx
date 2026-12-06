@@ -93,9 +93,16 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
   const remainingPartsSum = sumPartsPrice(availability.availableParts);
 
   const togglePartSelection = (partId: string) => {
-    setSelectedPartIds((prev) =>
-      prev.includes(partId) ? prev.filter((id) => id !== partId) : [...prev, partId],
-    );
+    setSelectedPartIds((prev) => {
+      const adding = !prev.includes(partId);
+      if (adding) {
+        const partMediaIdx = mediaList.findIndex((m) => m.partId === partId);
+        if (partMediaIdx !== -1) {
+          setIdx(partMediaIdx);
+        }
+      }
+      return adding ? [...prev, partId] : prev.filter((id) => id !== partId);
+    });
   };
 
   const canBuySelection =
@@ -113,11 +120,27 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
     if (isSharingPhoto) return;
     setIsSharingPhoto(true);
     try {
+      const selectedImages =
+        availability.isSet && buyMode === 'parts' && chosenParts.length > 0
+          ? chosenParts
+              .map((part) => mediaList.find((m) => m.type === 'image' && m.partId === part.id))
+              .filter((m): m is (typeof mediaList)[number] => Boolean(m))
+          : [];
+
       const coverSrc =
         (current.type === 'image' ? current.src : undefined) ||
         mediaList.find((m) => m.type === 'image')?.src ||
         STORE_INFO.defaultLogo;
-      const result = await shareImagesWithText([{ title: item.title, imageSrc: coverSrc }], waMessage);
+
+      const photosToShare =
+        selectedImages.length > 0
+          ? selectedImages.map((m, i) => ({
+              title: m.label || `${item.title}-${i + 1}`,
+              imageSrc: m.src,
+            }))
+          : [{ title: item.title, imageSrc: coverSrc }];
+
+      const result = await shareImagesWithText(photosToShare, waMessage);
       if (result === 'downloaded') {
         onShareFeedback(
           'success',
@@ -182,6 +205,12 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
           {item.badgeText && item.badgeText.trim().length > 0 && (
             <span className="absolute top-3 left-3 z-10 px-3 py-1 rounded-lg bg-[#293527]/90 text-[#F7E7C4] border border-[#C5A059] text-xs font-bold tracking-wide">
               {item.badgeText}
+            </span>
+          )}
+
+          {current.label && current.label.trim().length > 0 && (
+            <span className="absolute bottom-3 left-3 z-10 px-2.5 py-1 rounded-lg bg-black/75 text-white text-xs font-semibold">
+              {current.label}
             </span>
           )}
 

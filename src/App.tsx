@@ -442,9 +442,29 @@ export default function App() {
       throw new Error('Entre como administradora para salvar alterações.');
     }
 
-    if (editingItem) {
-      const docRef = doc(db, 'pecas', editingItem.id);
-      try {
+    const sanitizedMedia: MediaItem[] = payload.media.map((m) => {
+      const cleanItem: MediaItem = { type: m.type, src: m.src };
+      if (m.partId && /^[a-zA-Z0-9_-]{1,128}$/.test(m.partId)) {
+        cleanItem.partId = m.partId;
+      }
+      if (m.label && m.label.trim().length > 0) {
+        cleanItem.label = m.label.trim().slice(0, SCHEMA_LIMITS.MEDIA_LABEL_MAX);
+      }
+      return cleanItem;
+    });
+
+    const sanitizedParts: PecaPart[] = payload.parts.map((p) => ({
+      id: p.id,
+      name: p.name,
+      size: p.size || '',
+      desc: p.desc || '',
+      price: p.price,
+      sold: Boolean(p.sold),
+    }));
+
+    const runWrite = async () => {
+      if (editingItem) {
+        const docRef = doc(db, 'pecas', editingItem.id);
         await updateDoc(docRef, {
           title: payload.title,
           size: payload.size,
@@ -452,17 +472,13 @@ export default function App() {
           category: payload.category,
           desc: payload.desc,
           badgeText: payload.badgeText,
-          media: payload.media,
-          parts: payload.parts,
+          media: sanitizedMedia,
+          parts: sanitizedParts,
           sold: payload.sold,
           updatedAt: serverTimestamp(),
         });
         showToast('success', `"${payload.title}" atualizada na vitrine.`);
-      } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `pecas/${editingItem.id}`);
-      }
-    } else {
-      try {
+      } else {
         await addDoc(collection(db, 'pecas'), {
           title: payload.title,
           size: payload.size,
@@ -471,16 +487,38 @@ export default function App() {
           desc: payload.desc,
           badgeText: payload.badgeText,
           sold: payload.sold,
-          media: payload.media,
-          parts: payload.parts,
+          media: sanitizedMedia,
+          parts: sanitizedParts,
           ownerId: user.uid,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
         showToast('success', `"${payload.title}" publicada na vitrine!`);
-      } catch (err) {
-        handleFirestoreError(err, OperationType.CREATE, 'pecas');
       }
+    };
+
+    try {
+      await runWrite();
+    } catch (firstErr) {
+      const msg = firstErr instanceof Error ? firstErr.message.toLowerCase() : '';
+      if (msg.includes('permission') && auth.currentUser) {
+        try {
+          await auth.currentUser.getIdToken(true);
+          await runWrite();
+          return;
+        } catch (retryErr) {
+          handleFirestoreError(
+            retryErr,
+            editingItem ? OperationType.UPDATE : OperationType.CREATE,
+            editingItem ? `pecas/${editingItem.id}` : 'pecas',
+          );
+        }
+      }
+      handleFirestoreError(
+        firstErr,
+        editingItem ? OperationType.UPDATE : OperationType.CREATE,
+        editingItem ? `pecas/${editingItem.id}` : 'pecas',
+      );
     }
   };
 
