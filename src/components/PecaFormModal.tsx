@@ -22,8 +22,9 @@ import {
 } from '../types';
 import {
   compressImageToDataUrl,
+  compressVideoToDataUrl,
   isValidMediaUrl,
-  readSmallVideoAsDataUrl,
+  parseVideoSource,
   sumPartsPrice,
 } from '../utils/media';
 
@@ -68,6 +69,8 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
   const [parts, setParts] = useState<PecaPart[]>([]);
   const [videoUrlInput, setVideoUrlInput] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [videoNote, setVideoNote] = useState<string | null>(null);
+  const [videoProgress, setVideoProgress] = useState<number | null>(null);
   const [isProcessingMedia, setIsProcessingMedia] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -97,9 +100,16 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
     }
     setVideoUrlInput('');
     setErrorMsg(null);
+    setVideoNote(null);
+    setVideoProgress(null);
   }, [isOpen, editingItem, defaultCategory, defaultBadgeText]);
 
   const partsTotalPrice = useMemo(() => sumPartsPrice(parts), [parts]);
+  const estimatedCapacityPct = useMemo(() => {
+    if (media.length === 0) return 0;
+    const bytes = JSON.stringify({ media, parts }).length;
+    return Math.min(100, Math.round((bytes / 940000) * 100));
+  }, [media, parts]);
 
   if (!isOpen) return null;
 
@@ -202,14 +212,24 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
     }
 
     setErrorMsg(null);
+    setVideoNote(null);
+    setVideoProgress(2);
     setIsProcessingMedia(true);
     try {
-      const dataUrl = await readSmallVideoAsDataUrl(file);
-      setMedia((prev) => [...prev, { type: 'video', src: dataUrl }]);
+      const result = await compressVideoToDataUrl(file, (pct) => setVideoProgress(pct));
+      setMedia((prev) => [...prev, { type: 'video', src: result.dataUrl }]);
+      if (result.trimmed) {
+        setVideoNote(
+          `Vídeo otimizado com os ${Math.round(result.usedDurationSec)}s iniciais para abrir rápido no celular de todas as clientes.`,
+        );
+      } else {
+        setVideoNote('Vídeo otimizado e pronto! Agora toque em Publicar.');
+      }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Erro ao processar vídeo.');
     } finally {
       setIsProcessingMedia(false);
+      setVideoProgress(null);
     }
   };
 
@@ -246,7 +266,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
       return;
     }
     if (media.length === 0) {
-      setErrorMsg('Selecione pelo menos uma foto para ficar na capa.');
+      setErrorMsg('Adicione pelo menos 1 foto ou vídeo para publicar na vitrine.');
       return;
     }
 
@@ -274,7 +294,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
     const totalSize = JSON.stringify({ media, parts: finalParts }).length;
     if (totalSize > 940000) {
       setErrorMsg(
-        'As imagens juntas ficaram muito grandes para um único anúncio. Remova uma foto e tente novamente.',
+        'As fotos e o vídeo juntos ultrapassaram o espaço deste anúncio. Remova 1 ou 2 fotos (ou use um link de vídeo) para publicar.',
       );
       return;
     }
@@ -620,20 +640,41 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
             />
           </div>
 
-          {/* Media Upload Area (up to 10 photos) */}
+          {/* Media Upload Area (up to 10 photos/videos) */}
           <div className="space-y-3 pt-1">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-semibold text-[#293527]">
                 Fotos e Vídeo ({media.length}/{SCHEMA_LIMITS.MEDIA_MAX_ITEMS}) *
               </span>
-              {isProcessingMedia && (
-                <span className="text-xs text-[#3B4A38] font-medium">Otimizando mídia...</span>
-              )}
+              {isProcessingMedia ? (
+                <span className="text-xs text-[#3B4A38] font-semibold">
+                  {videoProgress !== null
+                    ? `Otimizando vídeo... ${videoProgress}%`
+                    : 'Otimizando fotos...'}
+                </span>
+              ) : media.length > 0 ? (
+                <span
+                  className={`text-[11px] font-semibold tabular-nums ${
+                    estimatedCapacityPct >= 90 ? 'text-[#991B1B]' : 'text-[#666B62]'
+                  }`}
+                >
+                  Espaço usado: {estimatedCapacityPct}%
+                </span>
+              ) : null}
             </div>
+
+            {videoProgress !== null && (
+              <div className="w-full h-2 rounded-full bg-[#EAE2D3] overflow-hidden">
+                <div
+                  className="h-full bg-[#3B4A38] transition-all duration-200"
+                  style={{ width: `${videoProgress}%` }}
+                />
+              </div>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <label className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-dashed border-[#3B4A38] bg-[#F7F3EB] text-[#3B4A38] text-xs font-semibold hover:bg-[#EAE2D3] transition-colors cursor-pointer">
-                <ImagePlus className="w-4 h-4" aria-hidden="true" />
+                <ImagePlus className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span>Selecionar até 10 Fotos</span>
                 <input
                   type="file"
@@ -645,9 +686,14 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
                 />
               </label>
 
-              <label className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-[#E2D9C8] bg-white text-[#293527] text-xs font-semibold hover:bg-[#F7F3EB] transition-colors cursor-pointer">
-                <Video className="w-4 h-4" aria-hidden="true" />
-                <span>Vídeo Curto (até 250 KB)</span>
+              <label className="flex flex-col items-center justify-center gap-0.5 px-4 py-2 rounded-xl border border-[#3B4A38]/40 bg-white text-[#293527] text-xs font-semibold hover:bg-[#F7F3EB] transition-colors cursor-pointer">
+                <span className="inline-flex items-center gap-1.5">
+                  <Video className="w-4 h-4 text-[#3B4A38] shrink-0" aria-hidden="true" />
+                  <span>Subir Vídeo do Celular</span>
+                </span>
+                <span className="text-[10px] font-normal text-[#666B62]">
+                  Compactação automática (até 8s)
+                </span>
                 <input
                   type="file"
                   accept="video/*"
@@ -668,7 +714,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
                   type="url"
                   value={videoUrlInput}
                   onChange={(e) => setVideoUrlInput(e.target.value)}
-                  placeholder="Ou cole o link do vídeo (https://...)"
+                  placeholder="Ou cole link (YouTube, Reels, Google Drive...)"
                   className="w-full pl-8 pr-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs text-[#2D312B] focus:outline-none focus:border-[#3B4A38]"
                 />
               </div>
@@ -681,35 +727,65 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
               </button>
             </div>
 
+            <p className="text-[11px] text-[#666B62] leading-relaxed">
+              Dica: ao enviar vídeo direto do celular, ele é reduzido automaticamente (8s iniciais) para não pesar na vitrine — prefira deixar 1 foto na capa e até 4 ou 5 fotos junto. Para vídeos longos, cole um link do YouTube, Reels ou Google Drive.
+            </p>
+
+            {videoNote && (
+              <div className="p-2.5 rounded-xl bg-[#DCFCE7] border border-[#22C55E] text-[#166534] text-xs font-medium">
+                {videoNote}
+              </div>
+            )}
+
             {media.length > 0 && (
               <div className="grid grid-cols-5 gap-2 pt-1">
-                {media.map((m, idx) => (
-                  <div
-                    key={`${m.type}-${idx}`}
-                    className="relative aspect-[3/4] rounded-xl overflow-hidden bg-[#EAE2D3] border border-[#E2D9C8]"
-                  >
-                    {m.type === 'video' ? (
-                      <div className="w-full h-full flex flex-col items-center justify-center text-[#3B4A38] p-1 text-center">
-                        <Video className="w-5 h-5 mb-1" aria-hidden="true" />
-                        <span className="text-[10px] font-semibold">Vídeo</span>
-                      </div>
-                    ) : (
-                      <img
-                        src={m.src}
-                        alt={`Prévia ${idx + 1}`}
-                        className="w-full h-full object-cover"
-                      />
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveMedia(idx)}
-                      aria-label={`Remover mídia ${idx + 1}`}
-                      className="absolute top-1 right-1 w-6 h-6 rounded-full bg-black/70 text-white flex items-center justify-center hover:bg-[#991B1B] cursor-pointer"
+                {media.map((m, idx) => {
+                  const parsedVid = m.type === 'video' ? parseVideoSource(m.src) : null;
+                  return (
+                    <div
+                      key={`${m.type}-${idx}`}
+                      className="relative aspect-[3/4] rounded-xl overflow-hidden bg-[#EAE2D3] border border-[#E2D9C8]"
                     >
-                      <Trash2 className="w-3 h-3" aria-hidden="true" />
-                    </button>
-                  </div>
-                ))}
+                      {m.type === 'video' ? (
+                        parsedVid?.kind === 'native' ? (
+                          <div className="relative w-full h-full bg-black">
+                            <video
+                              src={parsedVid.src}
+                              muted
+                              playsInline
+                              preload="metadata"
+                              className="w-full h-full object-cover"
+                            />
+                            <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-black/75 text-white text-[9px] font-bold">
+                              Vídeo
+                            </span>
+                          </div>
+                        ) : (
+                          <div className="w-full h-full flex flex-col items-center justify-center bg-[#293527] text-white p-1 text-center">
+                            <Video className="w-4 h-4 mb-1 text-[#C5A059]" aria-hidden="true" />
+                            <span className="text-[9px] font-semibold leading-tight">
+                              {parsedVid?.provider || 'Vídeo'}
+                            </span>
+                          </div>
+                        )
+                      ) : (
+                        <img
+                          src={m.src}
+                          alt={`Prévia ${idx + 1}`}
+                          className="w-full h-full object-cover"
+                        />
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveMedia(idx)}
+                        aria-label={`Remover mídia ${idx + 1}`}
+                        className="absolute top-1 right-1 w-6 h-6 rounded-full bg-black/70 text-white flex items-center justify-center hover:bg-[#991B1B] cursor-pointer"
+                      >
+                        <Trash2 className="w-3 h-3" aria-hidden="true" />
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>

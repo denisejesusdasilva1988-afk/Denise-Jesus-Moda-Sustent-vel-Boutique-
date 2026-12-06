@@ -71,26 +71,375 @@ export async function compressImageToDataUrl(
   });
 }
 
-export async function readSmallVideoAsDataUrl(file: File): Promise<string> {
-  const maxBytes = 250 * 1024;
-  if (file.size > maxBytes) {
-    throw new Error(
-      'O vídeo é muito pesado para envio direto (máx. 250 KB). Cole um link do vídeo (Reels, Drive ou MP4) no campo de link abaixo.',
-    );
-  }
+export interface VideoCompressionResult {
+  dataUrl: string;
+  trimmed: boolean;
+  originalDurationSec: number;
+  usedDurationSec: number;
+}
+
+function blobToDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('Não foi possível ler o arquivo de vídeo.'));
-    reader.onload = () => {
-      const result = String(reader.result);
-      if (result.length > SCHEMA_LIMITS.MEDIA_SRC_MAX_CHARS) {
-        reject(new Error('Vídeo excede o limite de armazenamento. Use um link de vídeo.'));
-        return;
-      }
-      resolve(result);
-    };
-    reader.readAsDataURL(file);
+    reader.onload = () => resolve(String(reader.result));
+    reader.readAsDataURL(blob);
   });
+}
+
+function pickSupportedVideoMimeType(): string | undefined {
+  if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') {
+    return undefined;
+  }
+  const candidates = [
+    'video/mp4;codecs=avc1',
+    'video/mp4',
+    'video/webm;codecs=vp8',
+    'video/webm;codecs=vp9',
+    'video/webm',
+  ];
+  return candidates.find((type) => {
+    try {
+      return MediaRecorder.isTypeSupported(type);
+    } catch {
+      return false;
+    }
+  });
+}
+
+async function transcodeVideoClip(
+  file: File,
+  options: {
+    maxDimension: number;
+    maxDurationSec: number;
+    targetBytes: number;
+    fps: number;
+    onProgress?: (percent: number) => void;
+  },
+): Promise<VideoCompressionResult> {
+  if (typeof MediaRecorder === 'undefined') {
+    throw new Error(
+      'Seu navegador não suporta compactação automática de vídeo. Cole um link do YouTube, Instagram Reels ou Google Drive abaixo.',
+    );
+  }
+
+  const objectUrl = URL.createObjectURL(file);
+  const video = document.createElement('video');
+  video.muted = true;
+  video.playsInline = true;
+  video.setAttribute('playsinline', 'true');
+  video.preload = 'auto';
+  video.src = objectUrl;
+
+  let stream: MediaStream | null = null;
+
+  try {
+    await new Promise<void>((resolve, reject) => {
+      let settled = false;
+      const timer = window.setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          reject(new Error('Tempo esgotado ao abrir o vídeo. Tente outro arquivo ou use um link.'));
+        }
+      }, 20000);
+
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        resolve();
+      };
+
+      video.onloadeddata = finish;
+      video.oncanplay = finish;
+      video.onerror = () => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        reject(new Error('Formato de vídeo não suportado neste navegador.'));
+      };
+    });
+
+    const rawWidth = video.videoWidth || 360;
+    const rawHeight = video.videoHeight || 640;
+    const scale = Math.min(1, options.maxDimension / Math.max(rawWidth, rawHeight));
+    const width = Math.max(2, Math.round(rawWidth * scale) & ~1);
+    const height = Math.max(2, Math.round(rawHeight * scale) & ~1);
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+
+    const captureFn =
+      (canvas as HTMLCanvasElement & { captureStream?: (fps?: number) => MediaStream })
+        .captureStream ||
+      (canvas as HTMLCanvasElement & { mozCaptureStream?: (fps?: number) => MediaStream })
+        .mozCaptureStream;
+
+    if (typeof captureFn !== 'function') {
+      throw new Error(
+        'Este aparelho não permite compactar vídeo direto pelo navegador. Cole um link do YouTube, Reels ou Google Drive abaixo.',
+      );
+    }
+
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('Não foi possível preparar o processador de vídeo.');
+    }
+
+    const rawDuration =
+      Number.isFinite(video.duration) && video.duration > 0
+        ? video.duration
+        : options.maxDurationSec;
+    const usedDurationSec = Math.min(rawDuration, options.maxDurationSec);
+    const trimmed = rawDuration > options.maxDurationSec + 0.35;
+
+    stream = captureFn.call(canvas, options.fps);
+    const mimeType = pickSupportedVideoMimeType();
+    const videoBitsPerSecond = Math.max(
+      85000,
+      Math.min(340000, Math.floor((options.targetBytes * 8) / Math.max(usedDurationSec, 1.5))),
+    );
+
+    const recorder = mimeType
+      ? new MediaRecorder(stream, { mimeType, videoBitsPerSecond })
+      : new MediaRecorder(stream, { videoBitsPerSecond });
+
+    const chunks: Blob[] = [];
+    recorder.ondataavailable = (ev) => {
+      if (ev.data && ev.data.size > 0) {
+        chunks.push(ev.data);
+      }
+    };
+
+    const recordedBlobPromise = new Promise<Blob>((resolve, reject) => {
+      recorder.onstop = () => {
+        const finalType = mimeType || chunks[0]?.type || 'video/webm';
+        resolve(new Blob(chunks, { type: finalType }));
+      };
+      recorder.onerror = () => reject(new Error('Falha ao compactar o vídeo selecionado.'));
+    });
+
+    if (video.currentTime > 0.05) {
+      video.currentTime = 0;
+    }
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(0, 0, width, height);
+    ctx.drawImage(video, 0, 0, width, height);
+
+    recorder.start(250);
+    await video.play();
+
+    const startTime = performance.now();
+    const maxMs = usedDurationSec * 1000;
+    let stopped = false;
+
+    const stopRecording = () => {
+      if (stopped) return;
+      stopped = true;
+      video.pause();
+      if (recorder.state !== 'inactive') {
+        recorder.stop();
+      }
+    };
+
+    await new Promise<void>((resolve) => {
+      const safetyTimer = window.setTimeout(() => {
+        stopRecording();
+        resolve();
+      }, maxMs + 400);
+
+      let lastDraw = 0;
+      const frameInterval = 1000 / options.fps;
+
+      const tick = (now: number) => {
+        if (stopped) {
+          window.clearTimeout(safetyTimer);
+          resolve();
+          return;
+        }
+        const elapsed = now - startTime;
+        if (elapsed >= maxMs || video.ended) {
+          options.onProgress?.(95);
+          window.clearTimeout(safetyTimer);
+          stopRecording();
+          resolve();
+          return;
+        }
+
+        if (now - lastDraw >= frameInterval * 0.8) {
+          ctx.drawImage(video, 0, 0, width, height);
+          lastDraw = now;
+        }
+
+        options.onProgress?.(Math.min(92, Math.max(5, Math.round((elapsed / maxMs) * 92))));
+        requestAnimationFrame(tick);
+      };
+
+      requestAnimationFrame(tick);
+    });
+
+    const recordedBlob = await recordedBlobPromise;
+    options.onProgress?.(98);
+    const dataUrl = await blobToDataUrl(recordedBlob);
+    options.onProgress?.(100);
+
+    return {
+      dataUrl,
+      trimmed,
+      originalDurationSec: rawDuration,
+      usedDurationSec,
+    };
+  } finally {
+    video.pause();
+    video.removeAttribute('src');
+    video.load();
+    if (stream) {
+      stream.getTracks().forEach((track) => track.stop());
+    }
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+export async function compressVideoToDataUrl(
+  file: File,
+  onProgress?: (percent: number) => void,
+): Promise<VideoCompressionResult> {
+  // Fast path if the user already picked a tiny video under ~290 KB
+  if (file.size <= 290 * 1024) {
+    onProgress?.(50);
+    const directUrl = await blobToDataUrl(file);
+    if (directUrl.length <= SCHEMA_LIMITS.MEDIA_SRC_MAX_CHARS) {
+      onProgress?.(100);
+      return {
+        dataUrl: directUrl,
+        trimmed: false,
+        originalDurationSec: 0,
+        usedDurationSec: 0,
+      };
+    }
+  }
+
+  onProgress?.(4);
+  const firstPass = await transcodeVideoClip(file, {
+    maxDimension: 420,
+    maxDurationSec: 8,
+    targetBytes: 255000,
+    fps: 18,
+    onProgress,
+  });
+
+  if (firstPass.dataUrl.length <= SCHEMA_LIMITS.MEDIA_SRC_MAX_CHARS - 15000) {
+    return firstPass;
+  }
+
+  // Fallback pass for dense footage so it always fits safely inside Firestore
+  onProgress?.(5);
+  const compactPass = await transcodeVideoClip(file, {
+    maxDimension: 320,
+    maxDurationSec: 5,
+    targetBytes: 185000,
+    fps: 15,
+    onProgress,
+  });
+
+  if (compactPass.dataUrl.length > SCHEMA_LIMITS.MEDIA_SRC_MAX_CHARS) {
+    throw new Error(
+      'Este vídeo continuou acima do limite após compactação. Envie um clipe mais curto (3 a 5s) ou cole o link do YouTube, Instagram Reels ou Google Drive abaixo.',
+    );
+  }
+
+  return compactPass;
+}
+
+export type ParsedVideoSource =
+  | { kind: 'native'; src: string }
+  | { kind: 'embed'; provider: string; embedUrl: string; externalUrl: string }
+  | { kind: 'external'; provider: string; externalUrl: string };
+
+export function parseVideoSource(src: string): ParsedVideoSource {
+  const trimmed = src.trim();
+  if (trimmed.startsWith('data:video/')) {
+    return { kind: 'native', src: trimmed };
+  }
+
+  try {
+    const parsed = new URL(trimmed);
+    const host = parsed.hostname.replace(/^www\./, '').toLowerCase();
+    const path = parsed.pathname;
+
+    if (/\.(mp4|webm|mov|m4v|ogg)$/i.test(path)) {
+      return { kind: 'native', src: trimmed };
+    }
+
+    // YouTube & YouTube Shorts
+    if (host === 'youtu.be' || host.endsWith('youtube.com')) {
+      let videoId = '';
+      if (host === 'youtu.be') {
+        videoId = path.split('/').filter(Boolean)[0] || '';
+      } else if (path.startsWith('/shorts/')) {
+        videoId = path.split('/')[2] || '';
+      } else if (path.startsWith('/embed/')) {
+        videoId = path.split('/')[2] || '';
+      } else {
+        videoId = parsed.searchParams.get('v') || '';
+      }
+      if (videoId && /^[a-zA-Z0-9_-]{6,20}$/.test(videoId)) {
+        return {
+          kind: 'embed',
+          provider: 'YouTube',
+          embedUrl: `https://www.youtube.com/embed/${videoId}?playsinline=1&rel=0`,
+          externalUrl: trimmed,
+        };
+      }
+    }
+
+    // Google Drive
+    if (host === 'drive.google.com') {
+      const fileMatch = path.match(/\/file\/d\/([a-zA-Z0-9_-]+)/);
+      const fileId = fileMatch?.[1] || parsed.searchParams.get('id') || '';
+      if (fileId) {
+        return {
+          kind: 'embed',
+          provider: 'Google Drive',
+          embedUrl: `https://drive.google.com/file/d/${fileId}/preview`,
+          externalUrl: trimmed,
+        };
+      }
+    }
+
+    // Instagram Reels / Posts
+    if (host === 'instagram.com') {
+      const igMatch = path.match(/^\/(reel|reels|p)\/([a-zA-Z0-9_-]+)/);
+      if (igMatch) {
+        const type = igMatch[1] === 'p' ? 'p' : 'reel';
+        const code = igMatch[2];
+        return {
+          kind: 'embed',
+          provider: 'Instagram',
+          embedUrl: `https://www.instagram.com/${type}/${code}/embed/`,
+          externalUrl: trimmed,
+        };
+      }
+    }
+
+    // Vimeo
+    if (host === 'vimeo.com') {
+      const vimeoMatch = path.match(/\/(\d+)/);
+      if (vimeoMatch) {
+        return {
+          kind: 'embed',
+          provider: 'Vimeo',
+          embedUrl: `https://player.vimeo.com/video/${vimeoMatch[1]}`,
+          externalUrl: trimmed,
+        };
+      }
+    }
+
+    return { kind: 'external', provider: 'Vídeo', externalUrl: trimmed };
+  } catch {
+    return { kind: 'native', src: trimmed };
+  }
 }
 
 export function isValidMediaUrl(url: string): boolean {

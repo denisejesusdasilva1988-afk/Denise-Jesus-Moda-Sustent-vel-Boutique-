@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { CATEGORY_LABELS, Peca, STORE_INFO } from '../types';
+import { MediaVideo } from './MediaVideo';
 import {
   buildPecaWhatsAppMessage,
   buildWhatsAppLink,
@@ -168,7 +169,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
         {/* Left Gallery */}
         <div className="md:col-span-6 bg-[#EAE2D3] relative aspect-[3/4] md:aspect-auto md:min-h-[420px]">
           {current.type === 'video' ? (
-            <video src={current.src} controls playsInline className="w-full h-full object-cover" />
+            <MediaVideo src={current.src} title={item.title} variant="detail" />
           ) : (
             <img
               src={current.src}

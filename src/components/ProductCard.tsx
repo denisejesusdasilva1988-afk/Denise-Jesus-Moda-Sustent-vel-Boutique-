@@ -12,6 +12,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { CATEGORY_LABELS, Peca, STORE_INFO } from '../types';
+import { MediaVideo } from './MediaVideo';
 import {
   buildPecaWhatsAppMessage,
   buildWhatsAppLink,
@@ -99,37 +100,37 @@ export const ProductCard: React.FC<ProductCardProps> = ({
     >
       {/* Media Box */}
       <div className="relative w-full aspect-[3/4] bg-[#EAE2D3] overflow-hidden group">
-        <button
-          type="button"
-          onClick={() => onOpenDetail(item)}
-          className="w-full h-full block text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-[#3B4A38]"
-          aria-label={`Ver detalhes de ${item.title}`}
-        >
-          {currentMedia.type === 'video' ? (
-            <video
-              src={currentMedia.src}
-              controls
-              playsInline
-              preload="metadata"
-              onClick={(e) => e.stopPropagation()}
-              className="w-full h-full object-cover"
-            />
-          ) : !imgBroken[safeIdx] ? (
-            <img
-              src={currentMedia.src}
-              alt={item.title}
-              loading="lazy"
-              referrerPolicy="no-referrer"
-              onError={() => setImgBroken((prev) => ({ ...prev, [safeIdx]: true }))}
-              className="w-full h-full object-cover"
-            />
-          ) : (
-            <div className="w-full h-full flex flex-col items-center justify-center p-4 text-center bg-[#EAE2D3] text-[#3B4A38]">
-              <ShoppingBag className="w-8 h-8 mb-2 opacity-50" aria-hidden="true" />
-              <span className="font-serif text-base font-semibold line-clamp-2">{item.title}</span>
-            </div>
-          )}
-        </button>
+        {currentMedia.type === 'video' ? (
+          <MediaVideo
+            src={currentMedia.src}
+            title={item.title}
+            variant="card"
+            onOpenDetail={() => onOpenDetail(item)}
+          />
+        ) : (
+          <button
+            type="button"
+            onClick={() => onOpenDetail(item)}
+            className="w-full h-full block text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-[#3B4A38]"
+            aria-label={`Ver detalhes de ${item.title}`}
+          >
+            {!imgBroken[safeIdx] ? (
+              <img
+                src={currentMedia.src}
+                alt={item.title}
+                loading="lazy"
+                referrerPolicy="no-referrer"
+                onError={() => setImgBroken((prev) => ({ ...prev, [safeIdx]: true }))}
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              <div className="w-full h-full flex flex-col items-center justify-center p-4 text-center bg-[#EAE2D3] text-[#3B4A38]">
+                <ShoppingBag className="w-8 h-8 mb-2 opacity-50" aria-hidden="true" />
+                <span className="font-serif text-base font-semibold line-clamp-2">{item.title}</span>
+              </div>
+            )}
+          </button>
+        )}
 
         {item.badgeText && item.badgeText.trim().length > 0 && (
           <span className="absolute top-2.5 left-2.5 z-10 px-2.5 py-1 rounded-lg bg-[#293527]/90 text-[#F7E7C4] border border-[#C5A059] text-[11px] font-bold tracking-wide pointer-events-none">
