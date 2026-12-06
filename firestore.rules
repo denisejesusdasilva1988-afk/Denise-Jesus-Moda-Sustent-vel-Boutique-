@@ -12,6 +12,10 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isBoundedKeyString(val) {
+      return val is string && val.size() >= 1 && val.size() <= 128;
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -30,7 +34,9 @@ service cloud.firestore {
 
     function isAdmin() {
       return isVerifiedUser() && (
-        request.auth.token.email == 'denisejesusdasilva1988@gmail.com' ||
+        ('email' in request.auth.token &&
+          request.auth.token.email is string &&
+          request.auth.token.email.lower() == 'denisejesusdasilva1988@gmail.com') ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }
@@ -72,7 +78,7 @@ service cloud.firestore {
         && item.src is string
         && item.src.size() >= 1
         && item.src.size() <= 450000
-        && (!('partId' in item) || (item.partId is string && (item.partId.size() == 0 || isValidId(item.partId))))
+        && (!('partId' in item) || (item.partId is string && item.partId.size() <= 128))
         && (!('label' in item) || (item.label is string && item.label.size() <= 80));
     }
 
@@ -80,7 +86,7 @@ service cloud.firestore {
       return part is map
         && part.keys().hasAll(['id', 'name', 'price', 'sold'])
         && part.keys().hasOnly(['id', 'name', 'size', 'desc', 'price', 'sold'])
-        && isValidId(part.id)
+        && isBoundedKeyString(part.id)
         && part.name is string && part.name.size() >= 1 && part.name.size() <= 80
         && (!('size' in part) || (part.size is string && part.size.size() <= 30))
         && (!('desc' in part) || (part.desc is string && part.desc.size() <= 160))

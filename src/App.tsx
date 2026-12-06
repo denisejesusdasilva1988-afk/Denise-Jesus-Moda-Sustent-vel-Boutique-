@@ -42,6 +42,7 @@ import {
 import {
   buildWhatsAppLink,
   compressImageToDataUrl,
+  formatSaveErrorMessage,
   getPecaAvailability,
   sumPartsPrice,
 } from './utils/media';
@@ -115,11 +116,29 @@ export default function App() {
         return;
       }
 
-      const matchesOwnerEmail =
-        firebaseUser.email === STORE_INFO.adminEmail && firebaseUser.emailVerified;
+      const emailLower = (firebaseUser.email || '').toLowerCase();
+      const isOwnerEmail = emailLower === STORE_INFO.adminEmail.toLowerCase();
 
-      if (matchesOwnerEmail) {
+      if (isOwnerEmail && !firebaseUser.emailVerified) {
+        try {
+          await firebaseUser.reload();
+        } catch {
+          // Ignore reload error
+        }
+      }
+
+      if (isOwnerEmail && firebaseUser.emailVerified) {
         setIsAdmin(true);
+        return;
+      }
+
+      if (isOwnerEmail && !firebaseUser.emailVerified) {
+        setIsAdmin(false);
+        setIsAdminMode(false);
+        showToast(
+          'error',
+          'Sua sessão precisa estar conectada pelo Google. Toque em Gerenciar Loja e entre com o Google.',
+        );
         return;
       }
 
@@ -371,6 +390,7 @@ export default function App() {
     }
 
     if (user && isAdmin) {
+      void user.getIdToken(false).catch(() => undefined);
       setIsAdminMode(true);
       return;
     }
@@ -379,8 +399,10 @@ export default function App() {
     try {
       const cred = await signInWithPopup(auth, googleProvider);
       const signedUser = cred.user;
+      await signedUser.getIdToken(true);
       const matchesOwner =
-        signedUser.email === STORE_INFO.adminEmail && signedUser.emailVerified;
+        (signedUser.email || '').toLowerCase() === STORE_INFO.adminEmail.toLowerCase() &&
+        signedUser.emailVerified;
 
       let hasAdminDoc = false;
       if (!matchesOwner) {
@@ -438,62 +460,87 @@ export default function App() {
     parts: PecaPart[];
     sold: boolean;
   }) => {
-    if (!user || !isAdmin) {
+    const activeUser = auth.currentUser || user;
+    if (!activeUser || !isAdmin) {
       throw new Error('Entre como administradora para salvar alterações.');
     }
 
-    const sanitizedMedia: MediaItem[] = payload.media.map((m) => {
-      const cleanItem: MediaItem = { type: m.type, src: m.src };
-      if (m.partId && /^[a-zA-Z0-9_-]{1,128}$/.test(m.partId)) {
-        cleanItem.partId = m.partId;
+    if (!activeUser.emailVerified) {
+      try {
+        await activeUser.reload();
+        await activeUser.getIdToken(true);
+      } catch {
+        // Check status below
       }
-      if (m.label && m.label.trim().length > 0) {
-        cleanItem.label = m.label.trim().slice(0, SCHEMA_LIMITS.MEDIA_LABEL_MAX);
+      if (!activeUser.emailVerified) {
+        throw new Error(
+          'Sua conta atual não está autenticada pelo Google. Toque em Sair e entre novamente com o Google em Gerenciar Loja.',
+        );
       }
-      return cleanItem;
-    });
+    }
 
-    const sanitizedParts: PecaPart[] = payload.parts.map((p) => ({
-      id: p.id,
-      name: p.name,
-      size: p.size || '',
-      desc: p.desc || '',
-      price: p.price,
-      sold: Boolean(p.sold),
-    }));
+    const safeTitle = (payload.title.trim() || 'Peça da Vitrine').slice(0, SCHEMA_LIMITS.TITLE_MAX);
+    const safeSize = (payload.size.trim() || 'Tamanho Único').slice(0, SCHEMA_LIMITS.SIZE_MAX);
+    const safePrice = (payload.price.trim() || 'R$ 10,00').slice(0, SCHEMA_LIMITS.PRICE_MAX);
+    const safeDesc = payload.desc.trim().slice(0, SCHEMA_LIMITS.DESC_MAX);
+    const safeBadge = payload.badgeText.trim().slice(0, SCHEMA_LIMITS.BADGE_MAX);
+
+    const sanitizedMedia: MediaItem[] = payload.media
+      .slice(0, SCHEMA_LIMITS.MEDIA_MAX_ITEMS)
+      .map((m) => {
+        const cleanItem: MediaItem = { type: m.type, src: m.src };
+        if (m.partId && m.partId.trim().length > 0) {
+          cleanItem.partId = m.partId.trim().slice(0, 128);
+        }
+        if (m.label && m.label.trim().length > 0) {
+          cleanItem.label = m.label.trim().slice(0, SCHEMA_LIMITS.MEDIA_LABEL_MAX);
+        }
+        return cleanItem;
+      });
+
+    const sanitizedParts: PecaPart[] = payload.parts
+      .slice(0, SCHEMA_LIMITS.PARTS_MAX_ITEMS)
+      .map((p, idx) => ({
+        id: (p.id && p.id.trim().slice(0, 128)) || `parte_${Date.now()}_${idx}`,
+        name: (p.name.trim() || `Peça ${idx + 1}`).slice(0, SCHEMA_LIMITS.PART_NAME_MAX),
+        size: (p.size || '').trim().slice(0, SCHEMA_LIMITS.PART_SIZE_MAX),
+        desc: (p.desc || '').trim().slice(0, SCHEMA_LIMITS.PART_DESC_MAX),
+        price: (p.price.trim() || 'R$ 10,00').slice(0, SCHEMA_LIMITS.PART_PRICE_MAX),
+        sold: Boolean(p.sold),
+      }));
 
     const runWrite = async () => {
       if (editingItem) {
         const docRef = doc(db, 'pecas', editingItem.id);
         await updateDoc(docRef, {
-          title: payload.title,
-          size: payload.size,
-          price: payload.price,
+          title: safeTitle,
+          size: safeSize,
+          price: safePrice,
           category: payload.category,
-          desc: payload.desc,
-          badgeText: payload.badgeText,
+          desc: safeDesc,
+          badgeText: safeBadge,
           media: sanitizedMedia,
           parts: sanitizedParts,
           sold: payload.sold,
           updatedAt: serverTimestamp(),
         });
-        showToast('success', `"${payload.title}" atualizada na vitrine.`);
+        showToast('success', `"${safeTitle}" atualizada na vitrine.`);
       } else {
         await addDoc(collection(db, 'pecas'), {
-          title: payload.title,
-          size: payload.size,
-          price: payload.price,
+          title: safeTitle,
+          size: safeSize,
+          price: safePrice,
           category: payload.category,
-          desc: payload.desc,
-          badgeText: payload.badgeText,
+          desc: safeDesc,
+          badgeText: safeBadge,
           sold: payload.sold,
           media: sanitizedMedia,
           parts: sanitizedParts,
-          ownerId: user.uid,
+          ownerId: activeUser.uid,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
-        showToast('success', `"${payload.title}" publicada na vitrine!`);
+        showToast('success', `"${safeTitle}" publicada na vitrine!`);
       }
     };
 
@@ -528,12 +575,12 @@ export default function App() {
     const nextSold = !availability.isFullySold;
     try {
       if (availability.isSet) {
-        const updatedParts = availability.parts.map((p) => ({
-          id: p.id,
-          name: p.name,
-          size: p.size || '',
-          desc: p.desc || '',
-          price: p.price,
+        const updatedParts = availability.parts.map((p, idx) => ({
+          id: (p.id && p.id.trim().slice(0, 128)) || `parte_${idx}`,
+          name: p.name.slice(0, SCHEMA_LIMITS.PART_NAME_MAX),
+          size: (p.size || '').slice(0, SCHEMA_LIMITS.PART_SIZE_MAX),
+          desc: (p.desc || '').slice(0, SCHEMA_LIMITS.PART_DESC_MAX),
+          price: p.price.slice(0, SCHEMA_LIMITS.PART_PRICE_MAX),
           sold: nextSold,
         }));
         await updateDoc(doc(db, 'pecas', item.id), {
@@ -554,7 +601,11 @@ export default function App() {
           : `"${item.title}" voltou para disponíveis.`,
       );
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `pecas/${item.id}`);
+      try {
+        handleFirestoreError(err, OperationType.UPDATE, `pecas/${item.id}`);
+      } catch (wrappedErr) {
+        showToast('error', formatSaveErrorMessage(wrappedErr));
+      }
     }
   };
 
@@ -566,12 +617,12 @@ export default function App() {
     const target = existingParts.find((p) => p.id === partId);
     if (!target) return;
 
-    const updatedParts = existingParts.map((p) => ({
-      id: p.id,
-      name: p.name,
-      size: p.size || '',
-      desc: p.desc || '',
-      price: p.price,
+    const updatedParts = existingParts.map((p, idx) => ({
+      id: (p.id && p.id.trim().slice(0, 128)) || `parte_${idx}`,
+      name: p.name.slice(0, SCHEMA_LIMITS.PART_NAME_MAX),
+      size: (p.size || '').slice(0, SCHEMA_LIMITS.PART_SIZE_MAX),
+      desc: (p.desc || '').slice(0, SCHEMA_LIMITS.PART_DESC_MAX),
+      price: p.price.slice(0, SCHEMA_LIMITS.PART_PRICE_MAX),
       sold: p.id === partId ? !p.sold : Boolean(p.sold),
     }));
     const allSold = updatedParts.every((p) => p.sold);
@@ -591,7 +642,11 @@ export default function App() {
           : `"${target.name}" voltou a ficar disponível.`,
       );
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `pecas/${item.id}`);
+      try {
+        handleFirestoreError(err, OperationType.UPDATE, `pecas/${item.id}`);
+      } catch (wrappedErr) {
+        showToast('error', formatSaveErrorMessage(wrappedErr));
+      }
     }
   };
 
@@ -603,7 +658,11 @@ export default function App() {
       showToast('success', `"${deletingItem.title}" removida da vitrine.`);
       setDeletingItem(null);
     } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `pecas/${deletingItem.id}`);
+      try {
+        handleFirestoreError(err, OperationType.DELETE, `pecas/${deletingItem.id}`);
+      } catch (wrappedErr) {
+        showToast('error', formatSaveErrorMessage(wrappedErr));
+      }
     } finally {
       setIsDeleting(false);
     }

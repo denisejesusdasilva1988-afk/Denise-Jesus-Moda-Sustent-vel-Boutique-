@@ -537,10 +537,22 @@ export function formatSaveErrorMessage(err: unknown): string {
   }
 
   let raw = err.message || '';
+  let emailVerified: boolean | null | undefined;
+  let operationType: string | undefined;
+  let path: string | null | undefined;
+
   if (raw.startsWith('{')) {
     try {
-      const parsed = JSON.parse(raw) as { error?: string };
+      const parsed = JSON.parse(raw) as {
+        error?: string;
+        operationType?: string;
+        path?: string | null;
+        authInfo?: { emailVerified?: boolean | null };
+      };
       if (parsed.error) raw = parsed.error;
+      emailVerified = parsed.authInfo?.emailVerified;
+      operationType = parsed.operationType;
+      path = parsed.path;
     } catch {
       // Keep original message if not JSON
     }
@@ -551,7 +563,15 @@ export function formatSaveErrorMessage(err: unknown): string {
     return 'As fotos e o vídeo juntos ultrapassaram o tamanho máximo deste anúncio. Remova 1 foto ou troque o vídeo por um link e tente novamente.';
   }
   if (lower.includes('permission') || lower.includes('missing or insufficient')) {
-    return 'Sua sessão de administradora precisava ser renovada ou algum campo ultrapassou o limite. Feche, saia e entre novamente em Gerenciar Loja.';
+    if (emailVerified === false) {
+      return 'Sua conta atual não está autenticada pelo Google. Toque em Sair no painel da loja e entre novamente usando o botão do Google.';
+    }
+    const detailParts = [
+      operationType ? `op:${operationType}` : '',
+      path ? `alvo:${path}` : '',
+    ].filter(Boolean);
+    const detailSuffix = detailParts.length > 0 ? ` (${detailParts.join(' · ')})` : '';
+    return `Sua sessão de administradora precisava ser renovada ou algum campo ultrapassou o limite. Feche, toque em Sair e entre novamente com o Google em Gerenciar Loja.${detailSuffix}`;
   }
   if (lower.includes('quota')) {
     return 'O limite diário gratuito de gravações foi atingido. Tente novamente amanhã.';
