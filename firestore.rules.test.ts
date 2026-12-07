@@ -8,7 +8,7 @@ export const dirtyDozenPayloads = [
   { name: '5. Shadow ghost field injection', collection: 'pecas', payloadExtra: { isFeaturedHack: true } },
   { name: '6. Invalid category enum', collection: 'pecas', payloadOverride: { category: 'eletronicos' } },
   { name: '7. Empty media array', collection: 'pecas', payloadOverride: { media: [] } },
-  { name: '8. Oversized media array (>6)', collection: 'pecas', payloadOverride: { mediaCount: 7 } },
+  { name: '8. Oversized media array (>15)', collection: 'pecas', payloadOverride: { mediaCount: 16 } },
   { name: '9. Client-spoofed createdAt timestamp', collection: 'pecas', payloadOverride: { createdAt: '2020-01-01T00:00:00Z' } },
   { name: '10. Immutable ownerId tampering on update', collection: 'pecas', updateOverride: { ownerId: 'otherUid' } },
   { name: '11. Document ID poisoning', collection: 'pecas', docId: 'bad$id!@#' },

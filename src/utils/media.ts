@@ -593,6 +593,7 @@ export function formatSaveErrorMessage(err: unknown): string {
 
   let raw = err.message || '';
   let emailVerified: boolean | null | undefined;
+  let authEmail: string | null | undefined;
   let operationType: string | undefined;
   let path: string | null | undefined;
 
@@ -602,10 +603,11 @@ export function formatSaveErrorMessage(err: unknown): string {
         error?: string;
         operationType?: string;
         path?: string | null;
-        authInfo?: { emailVerified?: boolean | null };
+        authInfo?: { emailVerified?: boolean | null; email?: string | null };
       };
       if (parsed.error) raw = parsed.error;
       emailVerified = parsed.authInfo?.emailVerified;
+      authEmail = parsed.authInfo?.email;
       operationType = parsed.operationType;
       path = parsed.path;
     } catch {
@@ -618,15 +620,22 @@ export function formatSaveErrorMessage(err: unknown): string {
     return 'As fotos e o vídeo juntos ultrapassaram o tamanho máximo deste anúncio. Remova 1 foto ou troque o vídeo por um link e tente novamente.';
   }
   if (lower.includes('permission') || lower.includes('missing or insufficient')) {
-    if (emailVerified === false) {
-      return 'Sua conta atual não está autenticada pelo Google. Toque no botão abaixo para entrar com o Google e publicar sem perder suas fotos.';
+    const isAdminEmail =
+      typeof authEmail === 'string' &&
+      authEmail.trim().toLowerCase() === STORE_INFO.adminEmail.toLowerCase();
+
+    if (emailVerified === false || (authEmail !== undefined && !isAdminEmail)) {
+      return 'Sua sessão Google precisa ser reconectada com a conta da loja. Toque no botão abaixo para entrar com o Google sem perder suas fotos.';
     }
     const detailParts = [
       operationType ? `op:${operationType}` : '',
       path ? `alvo:${path}` : '',
     ].filter(Boolean);
     const detailSuffix = detailParts.length > 0 ? ` (${detailParts.join(' · ')})` : '';
-    return `O login de administradora expirou ou algum campo ultrapassou o limite. Toque no botão verde abaixo para renovar o Google e publicar sem perder suas fotos.${detailSuffix}`;
+    if (emailVerified === true && isAdminEmail) {
+      return `O banco de dados recusou o envio porque algum campo ou regra excedeu o limite.${detailSuffix} Atualize a página e tente novamente.`;
+    }
+    return `O login de administradora expirou ou algum campo ultrapassou o limite. Toque no botão abaixo para renovar o Google e publicar sem perder suas fotos.${detailSuffix}`;
   }
   if (lower.includes('quota') || lower.includes('resource-exhausted')) {
     return 'O limite diário gratuito do banco de dados foi atingido hoje. A cota zera na virada do dia (meia-noite no Pacífico / cerca de 5h no Brasil).';

@@ -566,13 +566,15 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
       const formatted = formatSaveErrorMessage(err);
       setErrorMsg(formatted);
       const lower = formatted.toLowerCase();
-      if (
-        lower.includes('sessão') ||
-        lower.includes('google') ||
-        lower.includes('autenticada') ||
-        lower.includes('verif:') ||
-        lower.includes('permission')
-      ) {
+      const needsReauth =
+        (lower.includes('sessão') ||
+          lower.includes('reconectada') ||
+          lower.includes('autenticada') ||
+          lower.includes('expirou') ||
+          lower.includes('verif:false') ||
+          lower.includes('adminemail:false')) &&
+        !lower.includes('verif:true · adminemail:true');
+      if (needsReauth) {
         setShowReauthHint(true);
       }
     } finally {

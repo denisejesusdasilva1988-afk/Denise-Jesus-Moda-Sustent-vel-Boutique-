@@ -650,11 +650,15 @@ export default function App() {
     const safePrice = (payload.price.trim() || 'R$ 10,00').slice(0, SCHEMA_LIMITS.PRICE_MAX);
     const safeDesc = payload.desc.trim().slice(0, SCHEMA_LIMITS.DESC_MAX);
     const safeBadge = payload.badgeText.trim().slice(0, SCHEMA_LIMITS.BADGE_MAX);
+    const safeCategory: PecaCategory = SCHEMA_LIMITS.ALLOWED_CATEGORIES.includes(payload.category)
+      ? payload.category
+      : 'blusas';
 
     const sanitizedMedia: MediaItem[] = payload.media
+      .filter((m) => typeof m.src === 'string' && m.src.trim().length > 0)
       .slice(0, SCHEMA_LIMITS.MEDIA_MAX_ITEMS)
       .map((m) => {
-        const cleanItem: MediaItem = { type: m.type, src: m.src };
+        const cleanItem: MediaItem = { type: m.type, src: m.src.trim() };
         if (m.partId && m.partId.trim().length > 0) {
           cleanItem.partId = m.partId.trim().slice(0, 128);
         }
@@ -663,6 +667,10 @@ export default function App() {
         }
         return cleanItem;
       });
+
+    if (sanitizedMedia.length === 0) {
+      throw new Error('Adicione pelo menos 1 foto ou vídeo válido para publicar.');
+    }
 
     const sanitizedParts: PecaPart[] = payload.parts
       .slice(0, SCHEMA_LIMITS.PARTS_MAX_ITEMS)
@@ -704,7 +712,7 @@ export default function App() {
           title: safeTitle,
           size: safeSize,
           price: safePrice,
-          category: payload.category,
+          category: safeCategory,
           desc: safeDesc,
           badgeText: safeBadge,
           media: sanitizedMedia,
@@ -719,7 +727,7 @@ export default function App() {
                 title: safeTitle,
                 size: safeSize,
                 price: safePrice,
-                category: payload.category,
+                category: safeCategory,
                 desc: safeDesc,
                 badgeText: safeBadge,
                 media: sanitizedMedia,
@@ -737,7 +745,7 @@ export default function App() {
           title: safeTitle,
           size: safeSize,
           price: safePrice,
-          category: payload.category,
+          category: safeCategory,
           desc: safeDesc,
           badgeText: safeBadge,
           sold: payload.sold,
@@ -780,7 +788,7 @@ export default function App() {
         const rawMsg = wrapped instanceof Error ? wrapped.message : String(wrapped);
         if (rawMsg.toLowerCase().includes('permission')) {
           throw new Error(
-            `${formatSaveErrorMessage(wrapped)} [verif:${claimVerified} · adminEmail:${claimEmail === STORE_INFO.adminEmail.toLowerCase()} · partes:${sanitizedParts.length} · midias:${sanitizedMedia.length} · ${approxKB}KB]`,
+            `${formatSaveErrorMessage(wrapped)} [verif:${claimVerified} · adminEmail:${claimEmail === STORE_INFO.adminEmail.toLowerCase()} · cat:${safeCategory} · partes:${sanitizedParts.length} · midias:${sanitizedMedia.length} · maxItem:${Math.round(maxMediaLen / 1024)}KB · total:${approxKB}KB]`,
           );
         }
         throw wrapped;
