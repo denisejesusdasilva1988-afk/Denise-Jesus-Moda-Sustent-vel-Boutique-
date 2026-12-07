@@ -8,7 +8,7 @@
         "title": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 120,
+          "maxLength": 150,
           "description": "Nome da peça"
         },
         "size": {
@@ -39,8 +39,8 @@
         },
         "desc": {
           "type": "string",
-          "maxLength": 300,
-          "description": "Descrição curta da peça"
+          "maxLength": 600,
+          "description": "Descrição da peça ou conjunto"
         },
         "badgeText": {
           "type": "string",

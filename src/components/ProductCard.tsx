@@ -65,6 +65,11 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   const remainingPartsSum = availability.isPartiallySold
     ? sumPartsPrice(availability.availableParts)
     : null;
+  const currentMediaPart =
+    currentMedia.partId && availability.isSet
+      ? availability.parts.find((p) => p.id === currentMedia.partId)
+      : undefined;
+  const isCurrentMediaPartSold = Boolean(currentMediaPart?.sold);
 
   const waMessage = buildPecaWhatsAppMessage(item);
 
@@ -223,13 +228,19 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           </>
         )}
 
-        {availability.isFullySold && (
+        {availability.isFullySold ? (
           <div className="absolute inset-0 bg-[#293527]/55 flex items-center justify-center pointer-events-none z-20">
             <span className="bg-[#991B1B] text-white font-bold text-sm tracking-[0.16em] px-4 py-1.5 rounded-lg border-2 border-white -rotate-6">
               VENDIDO
             </span>
           </div>
-        )}
+        ) : isCurrentMediaPartSold ? (
+          <div className="absolute inset-x-3 top-1/2 -translate-y-1/2 flex items-center justify-center pointer-events-none z-20">
+            <span className="bg-[#991B1B]/95 text-white font-bold text-[11px] tracking-[0.12em] px-3 py-1 rounded-lg border border-white/90 text-center shadow-sm">
+              PARTE VENDIDA
+            </span>
+          </div>
+        ) : null}
       </div>
 
       {/* Card Body */}
@@ -255,52 +266,68 @@ export const ProductCard: React.FC<ProductCardProps> = ({
 
           {/* Set Parts Summary */}
           {availability.isSet && (
-            <div className="mt-2.5 bg-[#F7F3EB] border border-[#E2D9C8] rounded-xl p-2 space-y-1">
+            <div className="mt-2.5 bg-[#F7F3EB] border border-[#E2D9C8] rounded-xl p-2 space-y-1.5">
               {availability.parts.map((part) => (
                 <div
                   key={part.id}
-                  className="flex items-start justify-between gap-1.5 text-[11px] leading-tight"
+                  className="text-[11px] leading-tight space-y-1 pb-1.5 last:pb-0 border-b last:border-b-0 border-[#E2D9C8]/70"
                 >
-                  <div className="min-w-0">
-                    <span
-                      className={`block truncate ${
-                        part.sold ? 'line-through text-[#666B62]' : 'text-[#293527] font-medium'
-                      }`}
-                    >
-                      {part.name}
-                      {part.size ? ` (${part.size})` : ''}
-                    </span>
-                    {part.desc && (
-                      <span className="block text-[10px] text-[#666B62] truncate">
-                        {part.desc}
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-1 shrink-0">
-                    {part.sold ? (
-                      <span className="text-[10px] font-bold uppercase text-[#991B1B]">Vendido</span>
-                    ) : (
-                      <span className="font-semibold text-[#3B4A38] tabular-nums">{part.price}</span>
-                    )}
-                    {isAdminMode && (
-                      <button
-                        type="button"
-                        onClick={() => onTogglePartSold(item, part.id)}
-                        title={
-                          part.sold
-                            ? `Reativar "${part.name}"`
-                            : `Marcar só "${part.name}" como vendido`
-                        }
-                        className={`px-1.5 py-0.5 rounded text-[10px] font-bold border cursor-pointer ${
-                          part.sold
-                            ? 'bg-[#DCFCE7] text-[#166534] border-[#22C55E]'
-                            : 'bg-[#FEF3C7] text-[#92400E] border-[#F59E0B]'
+                  <div className="flex items-start justify-between gap-1.5">
+                    <div className="min-w-0">
+                      <span
+                        className={`block truncate ${
+                          part.sold ? 'line-through text-[#666B62]' : 'text-[#293527] font-medium'
                         }`}
                       >
-                        {part.sold ? 'Reabrir' : 'Vender'}
-                      </button>
-                    )}
+                        {part.name}
+                        {part.size ? ` (${part.size})` : ''}
+                      </span>
+                      {part.desc && (
+                        <span className="block text-[10px] text-[#666B62] truncate">
+                          {part.desc}
+                        </span>
+                      )}
+                    </div>
+                    <div className="shrink-0">
+                      {part.sold ? (
+                        <span className="text-[10px] font-bold uppercase text-[#991B1B]">
+                          Vendido
+                        </span>
+                      ) : (
+                        <span className="font-semibold text-[#3B4A38] tabular-nums">
+                          {part.price}
+                        </span>
+                      )}
+                    </div>
                   </div>
+                  {isAdminMode && (
+                    <button
+                      type="button"
+                      onClick={() => onTogglePartSold(item, part.id)}
+                      title={
+                        part.sold
+                          ? `Reativar "${part.name}"`
+                          : `Marcar só "${part.name}" como vendido`
+                      }
+                      className={`w-full inline-flex items-center justify-center gap-1 px-2 py-1 rounded-md text-[10px] font-bold border cursor-pointer transition-colors ${
+                        part.sold
+                          ? 'bg-[#DCFCE7] text-[#166534] border-[#22C55E] hover:bg-[#BBF7D0]'
+                          : 'bg-[#FEF3C7] text-[#92400E] border-[#F59E0B] hover:bg-[#FDE68A]'
+                      }`}
+                    >
+                      {part.sold ? (
+                        <>
+                          <RotateCcw className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
+                          <span>Reabrir parte</span>
+                        </>
+                      ) : (
+                        <>
+                          <Check className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
+                          <span>Vendido nesta parte</span>
+                        </>
+                      )}
+                    </button>
+                  )}
                 </div>
               ))}
             </div>
@@ -387,11 +414,11 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           </div>
 
           {isAdminMode && (
-            <div className="pt-2.5 border-t border-dashed border-[#E2D9C8] flex items-center gap-1.5">
+            <div className="pt-2.5 border-t border-dashed border-[#E2D9C8] space-y-1.5">
               <button
                 type="button"
                 onClick={() => onToggleSold(item)}
-                className={`flex-1 inline-flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg text-[11px] font-semibold border cursor-pointer transition-colors ${
+                className={`w-full inline-flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg text-[11px] font-semibold border cursor-pointer transition-colors ${
                   availability.isFullySold
                     ? 'bg-[#DCFCE7] text-[#166534] border-[#22C55E] hover:bg-[#BBF7D0]'
                     : 'bg-[#FEF3C7] text-[#92400E] border-[#F59E0B] hover:bg-[#FDE68A]'
@@ -400,31 +427,35 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                 {availability.isFullySold ? (
                   <>
                     <RotateCcw className="w-3 h-3" aria-hidden="true" />
-                    <span>{availability.isSet ? 'Reabrir Tudo' : 'Disponível'}</span>
+                    <span>{availability.isSet ? 'Reabrir Conjunto' : 'Disponível'}</span>
                   </>
                 ) : (
                   <>
                     <Check className="w-3 h-3" aria-hidden="true" />
-                    <span>{availability.isSet ? 'Vender Tudo' : 'Vendido'}</span>
+                    <span>{availability.isSet ? 'Vender Todo Conjunto' : 'Vendido'}</span>
                   </>
                 )}
               </button>
-              <button
-                type="button"
-                onClick={() => onEdit(item)}
-                aria-label={`Editar ${item.title}`}
-                className="inline-flex items-center justify-center p-1.5 rounded-lg bg-[#F7F3EB] text-[#3B4A38] border border-[#E2D9C8] hover:bg-[#EAE2D3] cursor-pointer"
-              >
-                <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                onClick={() => onRequestDelete(item)}
-                aria-label={`Excluir ${item.title}`}
-                className="inline-flex items-center justify-center p-1.5 rounded-lg bg-[#FEE2E2] text-[#991B1B] border border-[#FCA5A5] hover:bg-[#FECACA] cursor-pointer"
-              >
-                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-              </button>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => onEdit(item)}
+                  aria-label={`Editar ${item.title}`}
+                  className="inline-flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg bg-[#F7F3EB] text-[#3B4A38] text-[11px] font-semibold border border-[#E2D9C8] hover:bg-[#EAE2D3] cursor-pointer"
+                >
+                  <Pencil className="w-3 h-3" aria-hidden="true" />
+                  <span>Editar</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onRequestDelete(item)}
+                  aria-label={`Excluir ${item.title}`}
+                  className="inline-flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg bg-[#FEE2E2] text-[#991B1B] text-[11px] font-semibold border border-[#FCA5A5] hover:bg-[#FECACA] cursor-pointer"
+                >
+                  <Trash2 className="w-3 h-3" aria-hidden="true" />
+                  <span>Excluir</span>
+                </button>
+              </div>
             </div>
           )}
         </div>

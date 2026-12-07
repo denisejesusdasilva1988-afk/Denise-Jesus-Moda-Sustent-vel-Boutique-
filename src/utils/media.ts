@@ -628,8 +628,8 @@ export function formatSaveErrorMessage(err: unknown): string {
     const detailSuffix = detailParts.length > 0 ? ` (${detailParts.join(' · ')})` : '';
     return `O login de administradora expirou ou algum campo ultrapassou o limite. Toque no botão verde abaixo para renovar o Google e publicar sem perder suas fotos.${detailSuffix}`;
   }
-  if (lower.includes('quota')) {
-    return 'O limite diário gratuito de gravações foi atingido. Tente novamente amanhã.';
+  if (lower.includes('quota') || lower.includes('resource-exhausted')) {
+    return 'O limite diário gratuito do banco de dados foi atingido hoje. A cota zera na virada do dia (meia-noite no Pacífico / cerca de 5h no Brasil).';
   }
   if (lower.includes('offline') || lower.includes('network') || lower.includes('unavailable')) {
     return 'Sem conexão no momento. Verifique sua internet e toque em Publicar novamente.';

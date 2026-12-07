@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
 import {
   addDoc,
@@ -6,14 +6,26 @@ import {
   deleteDoc,
   doc,
   getDoc,
-  onSnapshot,
+  getDocs,
+  limit,
   query,
   serverTimestamp,
   setDoc,
+  Timestamp,
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { ImagePlus, Images, LogOut, MessageCircle, Plus, Search, Sparkles, X } from 'lucide-react';
+import {
+  ImagePlus,
+  Images,
+  LogOut,
+  MessageCircle,
+  Plus,
+  RefreshCw,
+  Search,
+  Sparkles,
+  X,
+} from 'lucide-react';
 import { BagDrawer, ResolvedBagItem } from './components/BagDrawer';
 import { ConfirmModal } from './components/ConfirmModal';
 import { FeaturedCategories } from './components/FeaturedCategories';
@@ -24,7 +36,15 @@ import { PecaFormModal } from './components/PecaFormModal';
 import { ProductCard } from './components/ProductCard';
 import { ProductDetailModal } from './components/ProductDetailModal';
 import { VitrineManagerModal } from './components/VitrineManagerModal';
-import { auth, db, googleProvider, handleFirestoreError, OperationType } from './firebase';
+import {
+  auth,
+  db,
+  googleProvider,
+  handleFirestoreError,
+  isFirestorePermissionError,
+  isFirestoreQuotaError,
+  OperationType,
+} from './firebase';
 import {
   BagSelection,
   DEFAULT_VITRINE_SLIDES,
@@ -46,6 +66,19 @@ import {
   getPecaAvailability,
   sumPartsPrice,
 } from './utils/media';
+import {
+  CachedPeca,
+  CachedVitrineSlides,
+  deserializePecas,
+  deserializeVitrineSlides,
+  LOGO_CACHE_TTL_MS,
+  PECAS_CACHE_TTL_MS,
+  readCacheEntry,
+  serializePecas,
+  serializeVitrineSlides,
+  VITRINE_CACHE_TTL_MS,
+  writeCacheEntry,
+} from './utils/storeCache';
 
 const FILTER_TABS: { id: FilterOption; label: string }[] = [
   { id: 'todos', label: 'Todas as Peças' },
@@ -91,6 +124,10 @@ export default function App() {
     if (typeof window === 'undefined') return null;
     return new URLSearchParams(window.location.search).get('peca');
   });
+
+  const [quotaExceeded, setQuotaExceeded] = useState(false);
+  const [isRefreshingCatalog, setIsRefreshingCatalog] = useState(false);
+  const [fatalError, setFatalError] = useState<Error | null>(null);
 
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null,
@@ -157,102 +194,190 @@ export default function App() {
     return () => unsubscribe();
   }, []);
 
-  // Real-time catalog subscription
-  useEffect(() => {
-    const q = query(
-      collection(db, 'pecas'),
-      where('category', 'in', [...SCHEMA_LIMITS.ALLOWED_CATEGORIES]),
-    );
+  const loadCatalog = useCallback(async (forceRefresh = false) => {
+    const cached = await readCacheEntry<CachedPeca[]>('pecas');
+    if (cached?.value) {
+      setItems(deserializePecas(cached.value));
+      setIsLoadingCatalog(false);
+      if (!forceRefresh && Date.now() - cached.updatedAt < PECAS_CACHE_TTL_MS) {
+        return;
+      }
+    }
 
-    const unsubscribe = onSnapshot(
-      q,
-      (snapshot) => {
-        const fetched = snapshot.docs.map((d) => ({
-          id: d.id,
-          ...(d.data() as Omit<Peca, 'id'>),
-        }));
+    try {
+      const q = query(
+        collection(db, 'pecas'),
+        where('category', 'in', [...SCHEMA_LIMITS.ALLOWED_CATEGORIES]),
+        limit(120),
+      );
+      const snapshot = await getDocs(q);
+      const fetched = snapshot.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<Peca, 'id'>),
+      }));
 
-        fetched.sort((a, b) => {
-          const aTime = a.createdAt?.toMillis?.() ?? 0;
-          const bTime = b.createdAt?.toMillis?.() ?? 0;
-          return bTime - aTime;
+      fetched.sort((a, b) => {
+        const aTime = a.createdAt?.toMillis?.() ?? 0;
+        const bTime = b.createdAt?.toMillis?.() ?? 0;
+        return bTime - aTime;
+      });
+
+      setItems(fetched);
+      setIsLoadingCatalog(false);
+      setQuotaExceeded(false);
+      await writeCacheEntry('pecas', serializePecas(fetched));
+    } catch (error) {
+      setIsLoadingCatalog(false);
+      if (isFirestoreQuotaError(error)) {
+        setQuotaExceeded(true);
+        return;
+      }
+      if (isFirestorePermissionError(error)) {
+        try {
+          handleFirestoreError(error, OperationType.LIST, 'pecas');
+        } catch (wrapped) {
+          setFatalError(wrapped as Error);
+        }
+        return;
+      }
+      if (!cached?.value) {
+        setFeedback({
+          type: 'error',
+          text: 'Não foi possível carregar as peças agora. Verifique sua conexão e tente atualizar.',
         });
-
-        setItems(fetched);
-        setIsLoadingCatalog(false);
-      },
-      (error) => {
-        setIsLoadingCatalog(false);
-        handleFirestoreError(error, OperationType.LIST, 'pecas');
-      },
-    );
-
-    return () => unsubscribe();
+      }
+    }
   }, []);
+
+  const loadConfig = useCallback(async (forceRefresh = false) => {
+    const cached = await readCacheEntry<string>('logo');
+    if (cached?.value) {
+      setLogoUrl(cached.value);
+      if (!forceRefresh && Date.now() - cached.updatedAt < LOGO_CACHE_TTL_MS) {
+        return;
+      }
+    }
+
+    try {
+      const snapshot = await getDoc(doc(db, 'config', 'loja'));
+      const data = snapshot.exists() ? snapshot.data() : null;
+      const resolvedLogo =
+        typeof data?.logoUrl === 'string' && data.logoUrl.length > 0
+          ? data.logoUrl
+          : STORE_INFO.defaultLogo;
+      setLogoUrl(resolvedLogo);
+      await writeCacheEntry('logo', resolvedLogo);
+    } catch (error) {
+      if (isFirestoreQuotaError(error)) {
+        setQuotaExceeded(true);
+        return;
+      }
+      if (isFirestorePermissionError(error)) {
+        try {
+          handleFirestoreError(error, OperationType.GET, 'config/loja');
+        } catch (wrapped) {
+          setFatalError(wrapped as Error);
+        }
+      }
+    }
+  }, []);
+
+  const loadVitrine = useCallback(async (forceRefresh = false) => {
+    const cached = await readCacheEntry<CachedVitrineSlides['slides']>('vitrine');
+    if (cached?.value) {
+      setCloudSlides(deserializeVitrineSlides(cached.value));
+      if (!forceRefresh && Date.now() - cached.updatedAt < VITRINE_CACHE_TTL_MS) {
+        return;
+      }
+    }
+
+    try {
+      const q = query(
+        collection(db, 'vitrine'),
+        where('order', '>=', 1),
+        where('order', '<=', 10),
+        limit(10),
+      );
+      const snapshot = await getDocs(q);
+      const mapped: Record<string, VitrineSlide> = {};
+      snapshot.docs.forEach((d) => {
+        const data = d.data() as Omit<VitrineSlide, 'id'>;
+        mapped[d.id] = {
+          id: d.id as VitrineSlotId,
+          ...data,
+          isDefault: false,
+        };
+      });
+      setCloudSlides(mapped);
+      await writeCacheEntry('vitrine', serializeVitrineSlides(mapped));
+    } catch (error) {
+      if (isFirestoreQuotaError(error)) {
+        setQuotaExceeded(true);
+        return;
+      }
+      if (isFirestorePermissionError(error)) {
+        try {
+          handleFirestoreError(error, OperationType.LIST, 'vitrine');
+        } catch (wrapped) {
+          setFatalError(wrapped as Error);
+        }
+      }
+    }
+  }, []);
+
+  // Load catalog, store logo, and showcase slides with IndexedDB TTL caching
+  useEffect(() => {
+    void loadCatalog(false);
+    void loadConfig(false);
+    void loadVitrine(false);
+  }, [loadCatalog, loadConfig, loadVitrine]);
 
   // Open piece directly when arriving from a WhatsApp ?peca= link
   useEffect(() => {
     if (isLoadingCatalog || !pendingDeepLinkId) return;
-    const match = items.find((i) => i.id === pendingDeepLinkId);
-    setPendingDeepLinkId(null);
+    const targetId = pendingDeepLinkId;
+    const match = items.find((i) => i.id === targetId);
     if (match) {
+      setPendingDeepLinkId(null);
       setDetailItem(match);
-    } else {
-      showToast('error', 'A peça deste link já foi removida da vitrine.');
+      return;
     }
-  }, [isLoadingCatalog, pendingDeepLinkId, items]);
 
-  // Real-time store logo subscription
-  useEffect(() => {
-    const configRef = doc(db, 'config', 'loja');
-    const unsubscribe = onSnapshot(
-      configRef,
-      (snapshot) => {
-        if (snapshot.exists()) {
-          const data = snapshot.data();
-          if (typeof data?.logoUrl === 'string' && data.logoUrl.length > 0) {
-            setLogoUrl(data.logoUrl);
-            return;
-          }
-        }
-        setLogoUrl(STORE_INFO.defaultLogo);
-      },
-      (error) => {
-        handleFirestoreError(error, OperationType.GET, 'config/loja');
-      },
-    );
-
-    return () => unsubscribe();
-  }, []);
-
-  // Real-time showcase slides subscription (up to 10 horizontal vitrine items)
-  useEffect(() => {
-    const q = query(
-      collection(db, 'vitrine'),
-      where('order', '>=', 1),
-      where('order', '<=', 10),
-    );
-    const unsubscribe = onSnapshot(
-      q,
-      (snapshot) => {
-        const mapped: Record<string, VitrineSlide> = {};
-        snapshot.docs.forEach((d) => {
-          const data = d.data() as Omit<VitrineSlide, 'id'>;
-          mapped[d.id] = {
-            id: d.id as VitrineSlotId,
-            ...data,
-            isDefault: false,
+    let cancelled = false;
+    const fetchMissingPeca = async () => {
+      try {
+        const snap = await getDoc(doc(db, 'pecas', targetId));
+        if (cancelled) return;
+        setPendingDeepLinkId(null);
+        if (snap.exists()) {
+          const single = {
+            id: snap.id,
+            ...(snap.data() as Omit<Peca, 'id'>),
           };
-        });
-        setCloudSlides(mapped);
-      },
-      (error) => {
-        handleFirestoreError(error, OperationType.LIST, 'vitrine');
-      },
-    );
-
-    return () => unsubscribe();
-  }, []);
+          setDetailItem(single);
+          setItems((prev) => (prev.some((i) => i.id === single.id) ? prev : [single, ...prev]));
+        } else {
+          showToast('error', 'A peça deste link já foi removida da vitrine.');
+        }
+      } catch (err) {
+        if (cancelled) return;
+        setPendingDeepLinkId(null);
+        if (isFirestoreQuotaError(err)) {
+          setQuotaExceeded(true);
+          showToast(
+            'error',
+            'O limite diário gratuito do banco de dados foi atingido hoje. Tente novamente após a virada da cota.',
+          );
+        } else {
+          showToast('error', 'A peça deste link já foi removida da vitrine.');
+        }
+      }
+    };
+    void fetchMissingPeca();
+    return () => {
+      cancelled = true;
+    };
+  }, [isLoadingCatalog, pendingDeepLinkId, items]);
 
   const activeVitrineSlides = useMemo(() => {
     const merged: VitrineSlide[] = [];
@@ -572,6 +697,7 @@ export default function App() {
     );
 
     const runWrite = async () => {
+      const nowTs = Timestamp.now();
       if (editingItem) {
         const docRef = doc(db, 'pecas', editingItem.id);
         await updateDoc(docRef, {
@@ -586,9 +712,28 @@ export default function App() {
           sold: payload.sold,
           updatedAt: serverTimestamp(),
         });
+        const nextItems = items.map((it) =>
+          it.id === editingItem.id
+            ? {
+                ...it,
+                title: safeTitle,
+                size: safeSize,
+                price: safePrice,
+                category: payload.category,
+                desc: safeDesc,
+                badgeText: safeBadge,
+                media: sanitizedMedia,
+                parts: sanitizedParts,
+                sold: payload.sold,
+                updatedAt: nowTs,
+              }
+            : it,
+        );
+        setItems(nextItems);
+        void writeCacheEntry('pecas', serializePecas(nextItems));
         showToast('success', `"${safeTitle}" atualizada na vitrine.`);
       } else {
-        await addDoc(collection(db, 'pecas'), {
+        const docRef = await addDoc(collection(db, 'pecas'), {
           title: safeTitle,
           size: safeSize,
           price: safePrice,
@@ -602,6 +747,24 @@ export default function App() {
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
+        const createdPeca: Peca = {
+          id: docRef.id,
+          title: safeTitle,
+          size: safeSize,
+          price: safePrice,
+          category: payload.category,
+          desc: safeDesc,
+          badgeText: safeBadge,
+          sold: payload.sold,
+          media: sanitizedMedia,
+          parts: sanitizedParts,
+          ownerId: activeUser.uid,
+          createdAt: nowTs,
+          updatedAt: nowTs,
+        };
+        const nextItems = [createdPeca, ...items];
+        setItems(nextItems);
+        void writeCacheEntry('pecas', serializePecas(nextItems));
         showToast('success', `"${safeTitle}" publicada na vitrine!`);
       }
     };
@@ -645,16 +808,19 @@ export default function App() {
     if (!user || !isAdmin) return;
     const availability = getPecaAvailability(item);
     const nextSold = !availability.isFullySold;
-    try {
-      if (availability.isSet) {
-        const updatedParts = availability.parts.map((p, idx) => ({
+    const updatedParts = availability.isSet
+      ? availability.parts.map((p, idx) => ({
           id: (p.id && p.id.trim().slice(0, 128)) || `parte_${idx}`,
-          name: p.name.slice(0, SCHEMA_LIMITS.PART_NAME_MAX),
-          size: (p.size || '').slice(0, SCHEMA_LIMITS.PART_SIZE_MAX),
-          desc: (p.desc || '').slice(0, SCHEMA_LIMITS.PART_DESC_MAX),
-          price: p.price.slice(0, SCHEMA_LIMITS.PART_PRICE_MAX),
+          name: p.name.trim().slice(0, SCHEMA_LIMITS.PART_NAME_MAX) || `Peça ${idx + 1}`,
+          size: (p.size || '').trim().slice(0, SCHEMA_LIMITS.PART_SIZE_MAX),
+          desc: (p.desc || '').trim().slice(0, SCHEMA_LIMITS.PART_DESC_MAX),
+          price: p.price.trim().slice(0, SCHEMA_LIMITS.PART_PRICE_MAX) || 'R$ 10,00',
           sold: nextSold,
-        }));
+        }))
+      : undefined;
+
+    const runToggle = async () => {
+      if (updatedParts) {
         await updateDoc(doc(db, 'pecas', item.id), {
           parts: updatedParts,
           sold: nextSold,
@@ -666,6 +832,34 @@ export default function App() {
           updatedAt: serverTimestamp(),
         });
       }
+    };
+
+    try {
+      try {
+        await runToggle();
+      } catch (firstErr) {
+        const msg = firstErr instanceof Error ? firstErr.message.toLowerCase() : '';
+        if (msg.includes('permission') && auth.currentUser) {
+          await auth.currentUser.getIdToken(true);
+          await runToggle();
+        } else {
+          throw firstErr;
+        }
+      }
+
+      const nowTs = Timestamp.now();
+      const nextItems = items.map((it) =>
+        it.id === item.id
+          ? {
+              ...it,
+              sold: nextSold,
+              ...(updatedParts ? { parts: updatedParts } : {}),
+              updatedAt: nowTs,
+            }
+          : it,
+      );
+      setItems(nextItems);
+      void writeCacheEntry('pecas', serializePecas(nextItems));
       showToast(
         'success',
         nextSold
@@ -691,20 +885,43 @@ export default function App() {
 
     const updatedParts = existingParts.map((p, idx) => ({
       id: (p.id && p.id.trim().slice(0, 128)) || `parte_${idx}`,
-      name: p.name.slice(0, SCHEMA_LIMITS.PART_NAME_MAX),
-      size: (p.size || '').slice(0, SCHEMA_LIMITS.PART_SIZE_MAX),
-      desc: (p.desc || '').slice(0, SCHEMA_LIMITS.PART_DESC_MAX),
-      price: p.price.slice(0, SCHEMA_LIMITS.PART_PRICE_MAX),
+      name: p.name.trim().slice(0, SCHEMA_LIMITS.PART_NAME_MAX) || `Peça ${idx + 1}`,
+      size: (p.size || '').trim().slice(0, SCHEMA_LIMITS.PART_SIZE_MAX),
+      desc: (p.desc || '').trim().slice(0, SCHEMA_LIMITS.PART_DESC_MAX),
+      price: p.price.trim().slice(0, SCHEMA_LIMITS.PART_PRICE_MAX) || 'R$ 10,00',
       sold: p.id === partId ? !p.sold : Boolean(p.sold),
     }));
     const allSold = updatedParts.every((p) => p.sold);
 
-    try {
+    const runPartToggle = async () => {
       await updateDoc(doc(db, 'pecas', item.id), {
         parts: updatedParts,
         sold: allSold,
         updatedAt: serverTimestamp(),
       });
+    };
+
+    try {
+      try {
+        await runPartToggle();
+      } catch (firstErr) {
+        const msg = firstErr instanceof Error ? firstErr.message.toLowerCase() : '';
+        if (msg.includes('permission') && auth.currentUser) {
+          await auth.currentUser.getIdToken(true);
+          await runPartToggle();
+        } else {
+          throw firstErr;
+        }
+      }
+
+      const nowTs = Timestamp.now();
+      const nextItems = items.map((it) =>
+        it.id === item.id
+          ? { ...it, parts: updatedParts, sold: allSold, updatedAt: nowTs }
+          : it,
+      );
+      setItems(nextItems);
+      void writeCacheEntry('pecas', serializePecas(nextItems));
       showToast(
         'success',
         !target.sold
@@ -724,14 +941,19 @@ export default function App() {
 
   const handleConfirmDelete = async () => {
     if (!deletingItem || !user || !isAdmin) return;
+    const targetId = deletingItem.id;
+    const targetTitle = deletingItem.title;
     setIsDeleting(true);
     try {
-      await deleteDoc(doc(db, 'pecas', deletingItem.id));
-      showToast('success', `"${deletingItem.title}" removida da vitrine.`);
+      await deleteDoc(doc(db, 'pecas', targetId));
+      const nextItems = items.filter((it) => it.id !== targetId);
+      setItems(nextItems);
+      void writeCacheEntry('pecas', serializePecas(nextItems));
+      showToast('success', `"${targetTitle}" removida da vitrine.`);
       setDeletingItem(null);
     } catch (err) {
       try {
-        handleFirestoreError(err, OperationType.DELETE, `pecas/${deletingItem.id}`);
+        handleFirestoreError(err, OperationType.DELETE, `pecas/${targetId}`);
       } catch (wrappedErr) {
         showToast('error', formatSaveErrorMessage(wrappedErr));
       }
@@ -753,12 +975,14 @@ export default function App() {
         updatedBy: user.uid,
         updatedAt: serverTimestamp(),
       });
+      setLogoUrl(compressed);
+      void writeCacheEntry('logo', compressed);
       showToast('success', 'Logomarca atualizada na nuvem para todas as clientes!');
     } catch (err) {
-      if (err instanceof Error && !err.message.includes('permission')) {
-        showToast('error', err.message);
-      } else {
+      try {
         handleFirestoreError(err, OperationType.WRITE, 'config/loja');
+      } catch (wrappedErr) {
+        showToast('error', formatSaveErrorMessage(wrappedErr));
       }
     } finally {
       setIsUploadingLogo(false);
@@ -788,6 +1012,23 @@ export default function App() {
         updatedBy: user.uid,
         updatedAt: serverTimestamp(),
       });
+      const nextSlides: Record<string, VitrineSlide> = {
+        ...cloudSlides,
+        [slotId]: {
+          id: slotId,
+          imageUrl: visible ? imageUrl : '',
+          caption: visible ? caption : '',
+          badgeText: visible ? badgeText : '',
+          sold: visible ? sold : false,
+          order,
+          visible,
+          updatedBy: user.uid,
+          updatedAt: Timestamp.now(),
+          isDefault: false,
+        },
+      };
+      setCloudSlides(nextSlides);
+      void writeCacheEntry('vitrine', serializeVitrineSlides(nextSlides));
       showToast(
         'success',
         visible
@@ -795,7 +1036,11 @@ export default function App() {
           : `Item ${order} excluído da vitrine.`,
       );
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, `vitrine/${slotId}`);
+      try {
+        handleFirestoreError(err, OperationType.WRITE, `vitrine/${slotId}`);
+      } catch (wrappedErr) {
+        throw new Error(formatSaveErrorMessage(wrappedErr));
+      }
     }
   };
 
@@ -803,9 +1048,17 @@ export default function App() {
     if (!user || !isAdmin) return;
     try {
       await deleteDoc(doc(db, 'vitrine', slotId));
+      const nextSlides = { ...cloudSlides };
+      delete nextSlides[slotId];
+      setCloudSlides(nextSlides);
+      void writeCacheEntry('vitrine', serializeVitrineSlides(nextSlides));
       showToast('success', 'Item da vitrine atualizado.');
     } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `vitrine/${slotId}`);
+      try {
+        handleFirestoreError(err, OperationType.DELETE, `vitrine/${slotId}`);
+      } catch (wrappedErr) {
+        throw new Error(formatSaveErrorMessage(wrappedErr));
+      }
     }
   };
 
@@ -888,10 +1141,24 @@ export default function App() {
     }
   };
 
+  const handleRefreshFromCloud = async () => {
+    if (isRefreshingCatalog) return;
+    setIsRefreshingCatalog(true);
+    try {
+      await Promise.all([loadCatalog(true), loadConfig(true), loadVitrine(true)]);
+    } finally {
+      setIsRefreshingCatalog(false);
+    }
+  };
+
   const floatingWhatsLink = buildWhatsAppLink(
     STORE_INFO.whatsappNumber,
     'Olá Denise! Vim pela vitrine do brechó e quero ver as peças disponíveis.',
   );
+
+  if (fatalError) {
+    throw fatalError;
+  }
 
   return (
     <div className="min-h-screen bg-[#F7F3EB] text-[#2D312B] pb-24">
@@ -991,20 +1258,29 @@ export default function App() {
               </div>
             ) : (
               <div className="bg-[#F7F3EB] border border-dashed border-[#E2D9C8] rounded-xl p-6 text-center">
-                <p className="text-sm text-[#666B62] max-w-lg mx-auto leading-relaxed">
-                  Aqui ficam as peças especiais com até 15 fotos, etiqueta{' '}
-                  <strong className="text-[#293527]">Achadinho Raro</strong> sobre a foto, botão de{' '}
-                  <strong className="text-[#293527]">Vendido</strong> e exclusão direta.
-                </p>
-                {isAdminMode && isAdmin && (
-                  <button
-                    type="button"
-                    onClick={() => openNewPecaModal('achadinhos', 'Achadinho Raro')}
-                    className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#3B4A38] text-white text-xs font-semibold hover:bg-[#293527] transition-colors cursor-pointer"
-                  >
-                    <Plus className="w-4 h-4" aria-hidden="true" />
-                    <span>Publicar Primeiro Achadinho Raro</span>
-                  </button>
+                {quotaExceeded && items.length === 0 ? (
+                  <p className="text-sm text-[#92400E] max-w-lg mx-auto leading-relaxed font-medium">
+                    Suas peças estão salvas no banco de dados e nada foi apagado. Elas voltam a
+                    aparecer automaticamente assim que a cota diária gratuita renovar.
+                  </p>
+                ) : (
+                  <>
+                    <p className="text-sm text-[#666B62] max-w-lg mx-auto leading-relaxed">
+                      Aqui ficam as peças especiais com até 15 fotos, etiqueta{' '}
+                      <strong className="text-[#293527]">Achadinho Raro</strong> sobre a foto, botão de{' '}
+                      <strong className="text-[#293527]">Vendido</strong> e exclusão direta.
+                    </p>
+                    {isAdminMode && isAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => openNewPecaModal('achadinhos', 'Achadinho Raro')}
+                        className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#3B4A38] text-white text-xs font-semibold hover:bg-[#293527] transition-colors cursor-pointer"
+                      >
+                        <Plus className="w-4 h-4" aria-hidden="true" />
+                        <span>Publicar Primeiro Achadinho Raro</span>
+                      </button>
+                    )}
+                  </>
                 )}
               </div>
             )}
@@ -1058,6 +1334,19 @@ export default function App() {
 
                 <button
                   type="button"
+                  onClick={() => void handleRefreshFromCloud()}
+                  disabled={isRefreshingCatalog}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-[#293527] text-xs font-semibold hover:bg-[#F7F3EB] transition-colors disabled:opacity-60 cursor-pointer"
+                >
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${isRefreshingCatalog ? 'animate-spin' : ''}`}
+                    aria-hidden="true"
+                  />
+                  <span>{isRefreshingCatalog ? 'Atualizando...' : 'Atualizar'}</span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={handleSignOut}
                   className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#EAE2D3] text-[#293527] text-xs font-semibold hover:bg-[#E2D9C8] transition-colors cursor-pointer"
                 >
@@ -1065,6 +1354,24 @@ export default function App() {
                   <span>Sair</span>
                 </button>
               </div>
+            </div>
+          )}
+
+          {quotaExceeded && (
+            <div
+              role="status"
+              className="mb-6 bg-[#FEF3C7] border border-[#F59E0B] text-[#92400E] rounded-2xl p-4 text-xs leading-relaxed space-y-1"
+            >
+              <p className="font-bold">
+                Limite diário gratuito de consultas do banco de dados atingido hoje.
+              </p>
+              <p>
+                A cota gratuita renova automaticamente na virada do dia (meia-noite no horário do
+                Pacífico / cerca de 5h da manhã no Brasil).
+                {items.length > 0
+                  ? ' As peças salvas recentemente neste aparelho continuam visíveis normalmente.'
+                  : ''}
+              </p>
             </div>
           )}
 
@@ -1132,16 +1439,20 @@ export default function App() {
           ) : filteredItems.length === 0 ? (
             <div className="bg-[#FFFDF9] border border-dashed border-[#E2D9C8] rounded-2xl p-10 text-center">
               <h2 className="font-serif text-2xl font-bold text-[#3B4A38] mb-2">
-                {items.length === 0
-                  ? 'Vitrine pronta para receber suas peças'
-                  : 'Nenhuma peça encontrada neste filtro'}
+                {quotaExceeded && items.length === 0
+                  ? 'Suas peças estão salvas e seguras!'
+                  : items.length === 0
+                    ? 'Vitrine pronta para receber suas peças'
+                    : 'Nenhuma peça encontrada neste filtro'}
               </h2>
               <p className="text-sm text-[#666B62] max-w-md mx-auto mb-5 leading-relaxed">
-                {items.length === 0
-                  ? 'Clique em Gerenciar Loja no topo, faça login com sua conta Google e toque em Adicionar Peça para subir fotos direto do celular.'
-                  : 'Tente limpar a busca ou selecionar outra categoria acima.'}
+                {quotaExceeded && items.length === 0
+                  ? 'Nada foi apagado! A vitrine está temporariamente pausada porque o limite diário gratuito de visualizações do banco foi atingido hoje. Assim que a cota renovar (meia-noite no Pacífico / cerca de 5h da manhã no Brasil), todas as suas roupas reaparecem automaticamente.'
+                  : items.length === 0
+                    ? 'Clique em Gerenciar Loja no topo, faça login com sua conta Google e toque em Adicionar Peça para subir fotos direto do celular.'
+                    : 'Tente limpar a busca ou selecionar outra categoria acima.'}
               </p>
-              {items.length === 0 && isAdminMode && isAdmin && (
+              {!quotaExceeded && items.length === 0 && isAdminMode && isAdmin && (
                 <button
                   type="button"
                   onClick={() => openNewPecaModal('vestidos', '')}
@@ -1220,6 +1531,11 @@ export default function App() {
         onSaveBagSelection={handleSaveBagSelection}
         onRemoveFromBag={handleRemoveFromBag}
         onTogglePartSold={handleTogglePartSold}
+        onEdit={(target) => {
+          handleCloseDetailModal();
+          setEditingItem(target);
+          setIsFormOpen(true);
+        }}
         onShareFeedback={showToast}
       />
 

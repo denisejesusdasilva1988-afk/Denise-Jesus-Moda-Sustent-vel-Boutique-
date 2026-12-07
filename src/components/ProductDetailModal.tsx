@@ -6,6 +6,7 @@ import {
   Image as ImageIcon,
   Layers,
   MessageCircle,
+  Pencil,
   RotateCcw,
   ShoppingBag,
   X,
@@ -29,6 +30,7 @@ interface ProductDetailModalProps {
   onSaveBagSelection: (item: Peca, selectedPartIds?: string[]) => void;
   onRemoveFromBag: (pecaId: string) => void;
   onTogglePartSold: (item: Peca, partId: string) => void;
+  onEdit?: (item: Peca) => void;
   onShareFeedback: (type: 'success' | 'error', text: string) => void;
 }
 
@@ -41,6 +43,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
   onSaveBagSelection,
   onRemoveFromBag,
   onTogglePartSold,
+  onEdit,
   onShareFeedback,
 }) => {
   const [idx, setIdx] = useState(0);
@@ -87,6 +90,12 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
 
   const safeIdx = idx % mediaList.length;
   const current = mediaList[safeIdx];
+
+  const currentMediaPart =
+    current.partId && availability.isSet
+      ? availability.parts.find((p) => p.id === current.partId)
+      : undefined;
+  const isCurrentMediaPartSold = Boolean(currentMediaPart?.sold);
 
   const chosenParts = availability.availableParts.filter((p) => selectedPartIds.includes(p.id));
   const chosenPartsSum = sumPartsPrice(chosenParts);
@@ -238,13 +247,19 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
             </>
           )}
 
-          {availability.isFullySold && (
+          {availability.isFullySold ? (
             <div className="absolute inset-0 bg-[#293527]/55 flex items-center justify-center pointer-events-none">
               <span className="bg-[#991B1B] text-white font-bold text-base tracking-[0.16em] px-5 py-2 rounded-lg border-2 border-white -rotate-6">
                 VENDIDO
               </span>
             </div>
-          )}
+          ) : isCurrentMediaPartSold ? (
+            <div className="absolute inset-x-4 top-1/2 -translate-y-1/2 flex items-center justify-center pointer-events-none">
+              <span className="bg-[#991B1B]/95 text-white font-bold text-xs tracking-[0.14em] px-4 py-1.5 rounded-lg border border-white shadow-sm">
+                PARTE VENDIDA
+              </span>
+            </div>
+          ) : null}
         </div>
 
         {/* Right Contiguous Purchase Module */}
@@ -270,6 +285,19 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
             >
               {item.title}
             </h2>
+
+            {isAdminMode && onEdit && (
+              <div className="mb-3">
+                <button
+                  type="button"
+                  onClick={() => onEdit(item)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F7F3EB] border border-[#3B4A38] text-[#3B4A38] text-xs font-semibold hover:bg-[#EAE2D3] transition-colors cursor-pointer"
+                >
+                  <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{availability.isSet ? 'Editar Conjunto / Textos' : 'Editar Peça / Textos'}</span>
+                </button>
+              </div>
+            )}
 
             {!availability.isSet ? (
               <div className="text-2xl font-bold text-[#3B4A38] tabular-nums mb-4">{item.price}</div>
@@ -308,6 +336,13 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                     {availability.availableParts.length}/{availability.parts.length} disponíveis
                   </span>
                 </div>
+
+                {isAdminMode && (
+                  <p className="text-[11px] font-medium text-[#92400E] bg-[#FEF3C7] border border-[#F59E0B] rounded-lg px-2.5 py-1.5 leading-snug">
+                    Modo loja: toque em <strong>Marcar Vendido</strong> só nas partes que já saíram
+                    (parte de cima, debaixo, acessórios, etc.).
+                  </p>
+                )}
 
                 {!availability.isFullySold && !availability.isPartiallySold && (
                   <div className="grid grid-cols-2 gap-2">
@@ -406,7 +441,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                             <button
                               type="button"
                               onClick={() => onTogglePartSold(item, part.id)}
-                              className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[10px] font-bold border cursor-pointer ${
+                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[10px] font-bold border cursor-pointer ${
                                 part.sold
                                   ? 'bg-[#DCFCE7] text-[#166534] border-[#22C55E]'
                                   : 'bg-[#FEF3C7] text-[#92400E] border-[#F59E0B]'
@@ -420,7 +455,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                               ) : (
                                 <>
                                   <Check className="w-2.5 h-2.5" aria-hidden="true" />
-                                  <span>Vender</span>
+                                  <span>Marcar Vendido</span>
                                 </>
                               )}
                             </button>

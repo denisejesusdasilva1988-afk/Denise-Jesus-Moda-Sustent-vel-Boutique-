@@ -30,6 +30,12 @@ export class ErrorBoundary extends React.Component<
         if (parsed?.error?.includes('permission') || parsed?.error?.includes('Missing or insufficient')) {
           friendly =
             'Você não tem permissão para realizar esta ação. Entre com a conta Google de administradora da loja.';
+        } else if (
+          typeof parsed?.error === 'string' &&
+          parsed.error.toLowerCase().includes('quota')
+        ) {
+          friendly =
+            'O limite diário gratuito de leituras do banco de dados foi atingido hoje. A cota renova automaticamente à meia-noite (horário do Pacífico / cerca de 5h no Brasil).';
         }
       } catch {
         // Keep friendly default message

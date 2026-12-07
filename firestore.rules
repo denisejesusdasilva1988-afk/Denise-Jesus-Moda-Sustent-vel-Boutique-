@@ -89,7 +89,7 @@ service cloud.firestore {
         && isBoundedKeyString(part.id)
         && part.name is string && part.name.size() >= 1 && part.name.size() <= 80
         && (!('size' in part) || (part.size is string && part.size.size() <= 30))
-        && (!('desc' in part) || (part.desc is string && part.desc.size() <= 160))
+        && (!('desc' in part) || (part.desc is string && part.desc.size() <= 300))
         && part.price is string && part.price.size() >= 1 && part.price.size() <= 30
         && part.sold is bool;
     }
@@ -110,11 +110,11 @@ service cloud.firestore {
     function isValidPeca(data) {
       return data.keys().hasAll(['title', 'size', 'price', 'category', 'desc', 'sold', 'media', 'ownerId', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(['title', 'size', 'price', 'category', 'desc', 'badgeText', 'sold', 'media', 'parts', 'ownerId', 'createdAt', 'updatedAt'])
-        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 150
         && data.size is string && data.size.size() >= 1 && data.size.size() <= 40
         && data.price is string && data.price.size() >= 1 && data.price.size() <= 30
         && isValidCategory(data.category)
-        && data.desc is string && data.desc.size() <= 300
+        && data.desc is string && data.desc.size() <= 600
         && (!('badgeText' in data) || (data.badgeText is string && data.badgeText.size() <= 40))
         && data.sold is bool
         && data.media is list && data.media.size() >= 1 && data.media.size() <= 15
