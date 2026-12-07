@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Check,
   ChevronLeft,
@@ -54,6 +54,11 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   const [slideIdx, setSlideIdx] = useState(0);
   const [imgBroken, setImgBroken] = useState<Record<number, boolean>>({});
   const [isSharingPhoto, setIsSharingPhoto] = useState(false);
+
+  useEffect(() => {
+    setImgBroken({});
+    setSlideIdx(0);
+  }, [item.id, item.media]);
 
   const safeIdx = slideIdx % mediaList.length;
   const currentMedia = mediaList[safeIdx];
@@ -123,7 +128,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
               <img
                 src={currentMedia.src}
                 alt={item.title}
-                loading="lazy"
+                loading={currentMedia.src.startsWith('data:') ? 'eager' : 'lazy'}
                 referrerPolicy="no-referrer"
                 onError={() => setImgBroken((prev) => ({ ...prev, [safeIdx]: true }))}
                 className="w-full h-full object-cover"

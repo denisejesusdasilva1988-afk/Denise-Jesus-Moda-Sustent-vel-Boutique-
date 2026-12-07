@@ -1,12 +1,15 @@
 import { Peca, PecaPart, SCHEMA_LIMITS, STORE_INFO } from '../types';
 
-function renderImageToTargetDataUrl(
-  img: HTMLImageElement,
+function renderDrawableToTargetDataUrl(
+  source: CanvasImageSource,
+  rawWidth: number,
+  rawHeight: number,
   maxDimension: number,
   initialQuality: number,
   targetMaxChars: number,
 ): string {
-  let { width, height } = img;
+  let width = rawWidth || maxDimension;
+  let height = rawHeight || maxDimension;
   if (width > maxDimension || height > maxDimension) {
     if (width > height) {
       height = Math.round((height * maxDimension) / width);
@@ -26,7 +29,7 @@ function renderImageToTargetDataUrl(
   }
   ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
 
   let quality = initialQuality;
   let dataUrl = canvas.toDataURL('image/jpeg', quality);
@@ -57,51 +60,121 @@ function renderImageToTargetDataUrl(
   return dataUrl;
 }
 
+function withTimeout<T>(promise: Promise<T>, ms: number, timeoutMessage: string): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = window.setTimeout(() => {
+      reject(new Error(timeoutMessage));
+    }, ms);
+    promise.then(
+      (value) => {
+        window.clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        window.clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
+}
+
+function loadImageElement(src: string, errorMessage: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error(errorMessage));
+    img.src = src;
+  });
+}
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Não foi possível ler a imagem selecionada.'));
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.readAsDataURL(file);
+  });
+}
+
 export async function compressImageToDataUrl(
   file: File,
   maxDimension = 860,
   initialQuality = 0.76,
   targetMaxChars = 84000,
 ): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const loadFromDataUrl = () => {
-      const reader = new FileReader();
-      reader.onerror = () => reject(new Error('Não foi possível ler a imagem selecionada.'));
-      reader.onload = () => {
-        const img = new Image();
-        img.onerror = () => reject(new Error('Arquivo de imagem inválido ou corrompido.'));
-        img.onload = () => {
-          try {
-            resolve(renderImageToTargetDataUrl(img, maxDimension, initialQuality, targetMaxChars));
-          } catch (err) {
-            reject(err instanceof Error ? err : new Error('Erro ao processar imagem.'));
-          }
-        };
-        img.src = String(reader.result);
-      };
-      reader.readAsDataURL(file);
-    };
+  if (!file || file.size === 0) {
+    throw new Error('Arquivo de imagem vazio ou indisponível no aparelho.');
+  }
 
-    if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
-      const objectUrl = URL.createObjectURL(file);
-      const img = new Image();
-      img.onload = () => {
-        URL.revokeObjectURL(objectUrl);
-        try {
-          resolve(renderImageToTargetDataUrl(img, maxDimension, initialQuality, targetMaxChars));
-        } catch (err) {
-          reject(err instanceof Error ? err : new Error('Erro ao processar imagem.'));
-        }
-      };
-      img.onerror = () => {
-        URL.revokeObjectURL(objectUrl);
-        loadFromDataUrl();
-      };
-      img.src = objectUrl;
-    } else {
-      loadFromDataUrl();
+  // 1. Prefer createImageBitmap (respects EXIF orientation & releases decoded RAM cleanly)
+  if (typeof createImageBitmap === 'function') {
+    let bitmap: ImageBitmap | null = null;
+    try {
+      bitmap = await withTimeout(
+        createImageBitmap(file),
+        12000,
+        'Tempo esgotado ao abrir a foto.',
+      );
+      return renderDrawableToTargetDataUrl(
+        bitmap,
+        bitmap.width,
+        bitmap.height,
+        maxDimension,
+        initialQuality,
+        targetMaxChars,
+      );
+    } catch {
+      // Fall through to HTMLImageElement + ObjectURL / FileReader
+    } finally {
+      if (bitmap && typeof bitmap.close === 'function') {
+        bitmap.close();
+      }
     }
-  });
+  }
+
+  // 2. ObjectURL fallback with timeout
+  if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+    const objectUrl = URL.createObjectURL(file);
+    try {
+      const img = await withTimeout(
+        loadImageElement(objectUrl, 'Falha ao carregar imagem via URL local.'),
+        12000,
+        'Tempo esgotado ao carregar a imagem.',
+      );
+      return renderDrawableToTargetDataUrl(
+        img,
+        img.naturalWidth || img.width,
+        img.naturalHeight || img.height,
+        maxDimension,
+        initialQuality,
+        targetMaxChars,
+      );
+    } catch {
+      // Fall through to FileReader
+    } finally {
+      URL.revokeObjectURL(objectUrl);
+    }
+  }
+
+  // 3. FileReader fallback with timeout
+  const rawDataUrl = await withTimeout(
+    readFileAsDataUrl(file),
+    12000,
+    'Tempo esgotado ao ler a foto do aparelho.',
+  );
+  const img = await withTimeout(
+    loadImageElement(rawDataUrl, 'Arquivo de imagem inválido ou formato não suportado.'),
+    12000,
+    'Tempo esgotado ao processar a foto.',
+  );
+  return renderDrawableToTargetDataUrl(
+    img,
+    img.naturalWidth || img.width,
+    img.naturalHeight || img.height,
+    maxDimension,
+    initialQuality,
+    targetMaxChars,
+  );
 }
 
 export async function shrinkImageDataUrl(
@@ -113,13 +186,35 @@ export async function shrinkImageDataUrl(
     return dataUrl;
   }
   return new Promise((resolve) => {
+    let settled = false;
+    const timer = window.setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        resolve(dataUrl);
+      }
+    }, 10000);
+    const finish = (val: string) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      resolve(val);
+    };
     const img = new Image();
-    img.onerror = () => resolve(dataUrl);
+    img.onerror = () => finish(dataUrl);
     img.onload = () => {
       try {
-        resolve(renderImageToTargetDataUrl(img, maxDimension, 0.68, targetMaxChars));
+        finish(
+          renderDrawableToTargetDataUrl(
+            img,
+            img.naturalWidth || img.width,
+            img.naturalHeight || img.height,
+            maxDimension,
+            0.68,
+            targetMaxChars,
+          ),
+        );
       } catch {
-        resolve(dataUrl);
+        finish(dataUrl);
       }
     };
     img.src = dataUrl;

@@ -24,6 +24,19 @@ function openCacheDb(): Promise<IDBDatabase | null> {
     return Promise.resolve(null);
   }
   return new Promise((resolve) => {
+    let settled = false;
+    const timer = window.setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        resolve(null);
+      }
+    }, 1500);
+    const finish = (db: IDBDatabase | null) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      resolve(db);
+    };
     try {
       const request = indexedDB.open(DB_NAME, DB_VERSION);
       request.onupgradeneeded = () => {
@@ -32,11 +45,11 @@ function openCacheDb(): Promise<IDBDatabase | null> {
           db.createObjectStore(STORE_NAME);
         }
       };
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => resolve(null);
-      request.onblocked = () => resolve(null);
+      request.onsuccess = () => finish(request.result);
+      request.onerror = () => finish(null);
+      request.onblocked = () => finish(null);
     } catch {
-      resolve(null);
+      finish(null);
     }
   });
 }
@@ -46,17 +59,32 @@ export async function readCacheEntry<T>(key: string): Promise<CacheEnvelope<T> |
   if (!db) return null;
 
   return new Promise((resolve) => {
+    let settled = false;
+    const timer = window.setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        resolve(null);
+      }
+    }, 1500);
+    const finish = (val: CacheEnvelope<T> | null) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      resolve(val);
+    };
     try {
       const tx = db.transaction(STORE_NAME, 'readonly');
+      tx.onabort = () => finish(null);
+      tx.onerror = () => finish(null);
       const store = tx.objectStore(STORE_NAME);
       const req = store.get(key);
       req.onsuccess = () => {
         const result = req.result as CacheEnvelope<T> | undefined;
-        resolve(result && typeof result.updatedAt === 'number' ? result : null);
+        finish(result && typeof result.updatedAt === 'number' ? result : null);
       };
-      req.onerror = () => resolve(null);
+      req.onerror = () => finish(null);
     } catch {
-      resolve(null);
+      finish(null);
     }
   });
 }
@@ -66,18 +94,33 @@ export async function writeCacheEntry<T>(key: string, value: T): Promise<void> {
   if (!db) return;
 
   return new Promise((resolve) => {
+    let settled = false;
+    const timer = window.setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        resolve();
+      }
+    }, 1500);
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      resolve();
+    };
     try {
       const tx = db.transaction(STORE_NAME, 'readwrite');
+      tx.onabort = finish;
+      tx.onerror = finish;
       const store = tx.objectStore(STORE_NAME);
       const payload: CacheEnvelope<T> = {
         updatedAt: Date.now(),
         value,
       };
       const req = store.put(payload, key);
-      req.onsuccess = () => resolve();
-      req.onerror = () => resolve();
+      req.onsuccess = finish;
+      req.onerror = finish;
     } catch {
-      resolve();
+      finish();
     }
   });
 }

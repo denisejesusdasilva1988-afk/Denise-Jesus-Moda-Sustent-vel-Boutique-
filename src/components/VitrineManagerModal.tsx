@@ -47,8 +47,8 @@ export const VitrineManagerModal: React.FC<VitrineManagerModalProps> = ({
     currentSold: boolean,
     e: React.ChangeEvent<HTMLInputElement>,
   ) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
+    const inputEl = e.currentTarget;
+    const file = inputEl.files?.[0];
     if (!file) return;
 
     setErrorMsg(null);
@@ -65,6 +65,7 @@ export const VitrineManagerModal: React.FC<VitrineManagerModalProps> = ({
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Erro ao enviar imagem da vitrine.');
     } finally {
+      inputEl.value = '';
       setBusySlot(null);
     }
   };
@@ -298,7 +299,7 @@ export const VitrineManagerModal: React.FC<VitrineManagerModalProps> = ({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
-                    <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#3B4A38] text-white text-xs font-semibold hover:bg-[#293527] transition-colors cursor-pointer">
+                    <label className="relative inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#3B4A38] text-white text-xs font-semibold hover:bg-[#293527] transition-colors cursor-pointer">
                       <ImagePlus className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>
                         {isBusy
@@ -321,7 +322,7 @@ export const VitrineManagerModal: React.FC<VitrineManagerModalProps> = ({
                             e,
                           )
                         }
-                        hidden
+                        className="sr-only"
                       />
                     </label>
 

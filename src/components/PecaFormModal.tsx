@@ -79,6 +79,9 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
   const [isReauthing, setIsReauthing] = useState(false);
   const [videoNote, setVideoNote] = useState<string | null>(null);
   const [videoProgress, setVideoProgress] = useState<number | null>(null);
+  const [photoProgress, setPhotoProgress] = useState<{ current: number; total: number } | null>(
+    null,
+  );
   const [isProcessingMedia, setIsProcessingMedia] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -213,12 +216,13 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
     part: PecaPart,
     e: React.ChangeEvent<HTMLInputElement>,
   ) => {
-    const files = Array.from(e.target.files || []);
-    e.target.value = '';
+    const inputEl = e.currentTarget;
+    const files = Array.from(inputEl.files || []);
     if (files.length === 0) return;
 
     const remainingSlots = SCHEMA_LIMITS.MEDIA_MAX_ITEMS - media.length;
     if (remainingSlots <= 0) {
+      inputEl.value = '';
       setErrorMsg(`Máximo de ${SCHEMA_LIMITS.MEDIA_MAX_ITEMS} mídias por peça atingido.`);
       return;
     }
@@ -238,11 +242,13 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
     setIsProcessingMedia(true);
     try {
       const selected = files.slice(0, remainingSlots);
+      setPhotoProgress({ current: 0, total: selected.length });
       const compressed: MediaItem[] = [];
       let failedCount = 0;
-      for (const file of selected) {
+      for (let i = 0; i < selected.length; i++) {
+        setPhotoProgress({ current: i + 1, total: selected.length });
         try {
-          const dataUrl = await compressImageToDataUrl(file, 820, 0.72, photoTargetChars);
+          const dataUrl = await compressImageToDataUrl(selected[i], 820, 0.72, photoTargetChars);
           compressed.push({
             type: 'image',
             src: dataUrl,
@@ -268,6 +274,8 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
         );
       }
     } finally {
+      inputEl.value = '';
+      setPhotoProgress(null);
       setIsProcessingMedia(false);
     }
   };
@@ -291,12 +299,13 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
   };
 
   const handlePhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []);
-    e.target.value = '';
+    const inputEl = e.currentTarget;
+    const files = Array.from(inputEl.files || []);
     if (files.length === 0) return;
 
     const remainingSlots = SCHEMA_LIMITS.MEDIA_MAX_ITEMS - media.length;
     if (remainingSlots <= 0) {
+      inputEl.value = '';
       setErrorMsg(`Máximo de ${SCHEMA_LIMITS.MEDIA_MAX_ITEMS} mídias por peça atingido.`);
       return;
     }
@@ -315,11 +324,13 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
     setIsProcessingMedia(true);
     try {
       const selected = files.slice(0, remainingSlots);
+      setPhotoProgress({ current: 0, total: selected.length });
       const compressed: MediaItem[] = [];
       let failedCount = 0;
-      for (const file of selected) {
+      for (let i = 0; i < selected.length; i++) {
+        setPhotoProgress({ current: i + 1, total: selected.length });
         try {
-          const dataUrl = await compressImageToDataUrl(file, 820, 0.72, photoTargetChars);
+          const dataUrl = await compressImageToDataUrl(selected[i], 820, 0.72, photoTargetChars);
           compressed.push({ type: 'image', src: dataUrl });
         } catch {
           failedCount += 1;
@@ -340,16 +351,19 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
         );
       }
     } finally {
+      inputEl.value = '';
+      setPhotoProgress(null);
       setIsProcessingMedia(false);
     }
   };
 
   const handleVideoFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
+    const inputEl = e.currentTarget;
+    const file = inputEl.files?.[0];
     if (!file) return;
 
     if (media.length >= SCHEMA_LIMITS.MEDIA_MAX_ITEMS) {
+      inputEl.value = '';
       setErrorMsg(`Máximo de ${SCHEMA_LIMITS.MEDIA_MAX_ITEMS} mídias por peça atingido.`);
       return;
     }
@@ -378,6 +392,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Erro ao processar vídeo.');
     } finally {
+      inputEl.value = '';
       setIsProcessingMedia(false);
       setVideoProgress(null);
     }
@@ -812,7 +827,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
 
                     {/* Fotos individuais desta parte */}
                     <div className="pt-1 flex flex-wrap items-center gap-2">
-                      <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-dashed border-[#3B4A38] bg-[#F7F3EB] text-[#3B4A38] text-[11px] font-semibold hover:bg-[#EAE2D3] cursor-pointer">
+                      <label className="relative inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-dashed border-[#3B4A38] bg-[#F7F3EB] text-[#3B4A38] text-[11px] font-semibold hover:bg-[#EAE2D3] cursor-pointer">
                         <ImagePlus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                         <span>+ Foto desta peça</span>
                         <input
@@ -821,7 +836,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
                           multiple
                           onChange={(e) => handlePartPhotoSelect(part, e)}
                           disabled={isProcessingMedia}
-                          hidden
+                          className="sr-only"
                         />
                       </label>
 
@@ -997,7 +1012,9 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
                 <span className="text-xs text-[#3B4A38] font-semibold">
                   {videoProgress !== null
                     ? `Otimizando vídeo... ${videoProgress}%`
-                    : 'Otimizando fotos...'}
+                    : photoProgress
+                      ? `Otimizando foto ${photoProgress.current} de ${photoProgress.total}...`
+                      : 'Otimizando fotos...'}
                 </span>
               ) : media.length > 0 ? (
                 <span
@@ -1020,20 +1037,24 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
             )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <label className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-dashed border-[#3B4A38] bg-[#F7F3EB] text-[#3B4A38] text-xs font-semibold hover:bg-[#EAE2D3] transition-colors cursor-pointer">
+              <label className="relative flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-dashed border-[#3B4A38] bg-[#F7F3EB] text-[#3B4A38] text-xs font-semibold hover:bg-[#EAE2D3] transition-colors cursor-pointer">
                 <ImagePlus className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>Selecionar até 15 Fotos</span>
+                <span>
+                  {photoProgress
+                    ? `Carregando ${photoProgress.current}/${photoProgress.total}...`
+                    : 'Selecionar até 15 Fotos'}
+                </span>
                 <input
                   type="file"
                   accept="image/*"
                   multiple
                   onChange={handlePhotoSelect}
                   disabled={isProcessingMedia}
-                  hidden
+                  className="sr-only"
                 />
               </label>
 
-              <label className="flex flex-col items-center justify-center gap-0.5 px-4 py-2 rounded-xl border border-[#3B4A38]/40 bg-white text-[#293527] text-xs font-semibold hover:bg-[#F7F3EB] transition-colors cursor-pointer">
+              <label className="relative flex flex-col items-center justify-center gap-0.5 px-4 py-2 rounded-xl border border-[#3B4A38]/40 bg-white text-[#293527] text-xs font-semibold hover:bg-[#F7F3EB] transition-colors cursor-pointer">
                 <span className="inline-flex items-center gap-1.5">
                   <Video className="w-4 h-4 text-[#3B4A38] shrink-0" aria-hidden="true" />
                   <span>Subir Vídeo do Celular</span>
@@ -1046,7 +1067,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
                   accept="video/*"
                   onChange={handleVideoFileSelect}
                   disabled={isProcessingMedia}
-                  hidden
+                  className="sr-only"
                 />
               </label>
             </div>

@@ -41,6 +41,10 @@ export const Hero: React.FC<HeroProps> = ({
   }, [logoUrl]);
 
   useEffect(() => {
+    setBrokenSlides({});
+  }, [slides]);
+
+  useEffect(() => {
     if (activeSlideIdx >= slides.length && slides.length > 0) {
       setActiveSlideIdx(0);
     }

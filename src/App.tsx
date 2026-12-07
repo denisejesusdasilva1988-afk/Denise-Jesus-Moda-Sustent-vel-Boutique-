@@ -199,7 +199,7 @@ export default function App() {
     if (cached?.value) {
       setItems(deserializePecas(cached.value));
       setIsLoadingCatalog(false);
-      if (!forceRefresh && Date.now() - cached.updatedAt < PECAS_CACHE_TTL_MS) {
+      if (!forceRefresh && cached.value.length > 0 && Date.now() - cached.updatedAt < PECAS_CACHE_TTL_MS) {
         return;
       }
     }
@@ -971,9 +971,12 @@ export default function App() {
   };
 
   const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file || !user || !isAdmin) return;
+    const inputEl = e.currentTarget;
+    const file = inputEl.files?.[0];
+    if (!file || !user || !isAdmin) {
+      inputEl.value = '';
+      return;
+    }
 
     setIsUploadingLogo(true);
     try {
@@ -993,6 +996,7 @@ export default function App() {
         showToast('error', formatSaveErrorMessage(wrappedErr));
       }
     } finally {
+      inputEl.value = '';
       setIsUploadingLogo(false);
     }
   };
@@ -1328,7 +1332,7 @@ export default function App() {
                   </span>
                 </button>
 
-                <label className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-[#3B4A38] text-[#3B4A38] text-xs font-semibold hover:bg-[#F7F3EB] transition-colors cursor-pointer">
+                <label className="relative inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-[#3B4A38] text-[#3B4A38] text-xs font-semibold hover:bg-[#F7F3EB] transition-colors cursor-pointer">
                   <ImagePlus className="w-4 h-4" aria-hidden="true" />
                   <span>{isUploadingLogo ? 'Enviando logo...' : 'Trocar Logo'}</span>
                   <input
@@ -1336,7 +1340,7 @@ export default function App() {
                     accept="image/*"
                     onChange={handleLogoUpload}
                     disabled={isUploadingLogo}
-                    hidden
+                    className="sr-only"
                   />
                 </label>
 
