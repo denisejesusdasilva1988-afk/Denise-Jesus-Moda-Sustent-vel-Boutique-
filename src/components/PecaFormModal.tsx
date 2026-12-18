@@ -43,6 +43,9 @@ interface PecaFormModalProps {
     category: PecaCategory;
     desc: string;
     badgeText: string;
+    sku: string;
+    brand: string;
+    buyCost: string;
     media: MediaItem[];
     parts: PecaPart[];
     sold: boolean;
@@ -68,6 +71,9 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
   const [category, setCategory] = useState<PecaCategory>(defaultCategory);
   const [desc, setDesc] = useState('');
   const [badgeText, setBadgeText] = useState('');
+  const [sku, setSku] = useState('');
+  const [brand, setBrand] = useState('');
+  const [buyCost, setBuyCost] = useState('');
   const [media, setMedia] = useState<MediaItem[]>([]);
   const [isSetMode, setIsSetMode] = useState(false);
   const [autoSyncSetPrice, setAutoSyncSetPrice] = useState(true);
@@ -95,6 +101,9 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
       setCategory(editingItem.category);
       setDesc(editingItem.desc || '');
       setBadgeText(editingItem.badgeText || '');
+      setSku(editingItem.sku || '');
+      setBrand(editingItem.brand || '');
+      setBuyCost(editingItem.buyCost || '');
       setMedia(editingItem.media || []);
       setIsSetMode(existingParts.length > 0);
       setParts(existingParts.map((p) => ({ ...p })));
@@ -106,6 +115,9 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
       setCategory(defaultCategory);
       setDesc('');
       setBadgeText(defaultBadgeText);
+      setSku('');
+      setBrand('');
+      setBuyCost('');
       setMedia([]);
       setIsSetMode(false);
       setParts([]);
@@ -572,6 +584,9 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
         category,
         desc: cleanDesc,
         badgeText: cleanBadge,
+        sku: sku.trim().slice(0, SCHEMA_LIMITS.SKU_MAX),
+        brand: brand.trim().slice(0, SCHEMA_LIMITS.BRAND_MAX),
+        buyCost: buyCost.trim().slice(0, SCHEMA_LIMITS.BUY_COST_MAX),
         media: finalMedia,
         parts: finalParts,
         sold: nextSold,
@@ -1000,6 +1015,57 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
               }
               className="w-full px-3.5 py-2.5 rounded-xl border border-[#E2D9C8] bg-white text-sm text-[#2D312B] focus:outline-none focus:border-[#3B4A38] resize-none"
             />
+          </div>
+
+          {/* Optional PDV & Accounting Fields */}
+          <div className="bg-[#F7F3EB] border border-[#E2D9C8] rounded-xl p-3 space-y-2.5">
+            <p className="text-[11px] font-bold uppercase tracking-wide text-[#3B4A38]">
+              PDV &amp; Contabilidade (opcional)
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div>
+                <label htmlFor="peca-sku" className="block text-[11px] font-semibold text-[#293527] mb-1">
+                  Código / SKU
+                </label>
+                <input
+                  id="peca-sku"
+                  type="text"
+                  maxLength={SCHEMA_LIMITS.SKU_MAX}
+                  value={sku}
+                  onChange={(e) => setSku(e.target.value)}
+                  placeholder="Automático"
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs text-[#2D312B] focus:outline-none focus:border-[#3B4A38]"
+                />
+              </div>
+              <div>
+                <label htmlFor="peca-brand" className="block text-[11px] font-semibold text-[#293527] mb-1">
+                  Marca
+                </label>
+                <input
+                  id="peca-brand"
+                  type="text"
+                  maxLength={SCHEMA_LIMITS.BRAND_MAX}
+                  value={brand}
+                  onChange={(e) => setBrand(e.target.value)}
+                  placeholder="Ex: Zara, Farm"
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs text-[#2D312B] focus:outline-none focus:border-[#3B4A38]"
+                />
+              </div>
+              <div>
+                <label htmlFor="peca-buycost" className="block text-[11px] font-semibold text-[#293527] mb-1">
+                  Preço de Custo
+                </label>
+                <input
+                  id="peca-buycost"
+                  type="text"
+                  maxLength={SCHEMA_LIMITS.BUY_COST_MAX}
+                  value={buyCost}
+                  onChange={(e) => setBuyCost(e.target.value)}
+                  placeholder="Ex: R$ 8,00"
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs text-[#2D312B] tabular-nums focus:outline-none focus:border-[#3B4A38]"
+                />
+              </div>
+            </div>
           </div>
 
           {/* Media Upload Area (up to 15 photos/videos) */}

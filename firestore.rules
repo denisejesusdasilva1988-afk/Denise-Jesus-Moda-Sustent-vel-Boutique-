@@ -109,13 +109,16 @@ service cloud.firestore {
 
     function isValidPeca(data) {
       return data.keys().hasAll(['title', 'size', 'price', 'category', 'desc', 'sold', 'media', 'ownerId', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['title', 'size', 'price', 'category', 'desc', 'badgeText', 'sold', 'media', 'parts', 'ownerId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['title', 'size', 'price', 'category', 'desc', 'badgeText', 'sku', 'brand', 'buyCost', 'sold', 'media', 'parts', 'ownerId', 'createdAt', 'updatedAt'])
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 150
         && data.size is string && data.size.size() >= 1 && data.size.size() <= 40
         && data.price is string && data.price.size() >= 1 && data.price.size() <= 30
         && isValidCategory(data.category)
         && data.desc is string && data.desc.size() <= 600
         && (!('badgeText' in data) || (data.badgeText is string && data.badgeText.size() <= 40))
+        && (!('sku' in data) || (data.sku is string && data.sku.size() <= 60))
+        && (!('brand' in data) || (data.brand is string && data.brand.size() <= 80))
+        && (!('buyCost' in data) || (data.buyCost is string && data.buyCost.size() <= 30))
         && data.sold is bool
         && data.media is list && data.media.size() >= 1 && data.media.size() <= 15
         && isValidMediaItem(data.media[0])
@@ -147,6 +150,19 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidPdvConfig(data) {
+      return data.keys().hasAll(['storeId', 'pdvToken', 'webhookUrl', 'outboundUrl', 'autoSync', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['storeId', 'pdvToken', 'webhookUrl', 'outboundUrl', 'autoSync', 'lastOutboundSyncAt', 'updatedBy', 'updatedAt'])
+        && data.storeId is string && data.storeId.size() >= 1 && data.storeId.size() <= 120 && data.storeId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.pdvToken is string && data.pdvToken.size() <= 256
+        && data.webhookUrl is string && data.webhookUrl.size() >= 1 && data.webhookUrl.size() <= 300 && data.webhookUrl.matches('^https://.*')
+        && data.outboundUrl is string && data.outboundUrl.size() >= 1 && data.outboundUrl.size() <= 300 && data.outboundUrl.matches('^https://.*')
+        && data.autoSync is bool
+        && (!('lastOutboundSyncAt' in data) || (data.lastOutboundSyncAt is string && data.lastOutboundSyncAt.size() <= 60))
+        && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
     function isValidVitrineSlide(data) {
       return data.keys().hasAll(['imageUrl', 'caption', 'order', 'visible', 'updatedBy', 'updatedAt'])
         && data.keys().hasOnly(['imageUrl', 'caption', 'badgeText', 'sold', 'order', 'visible', 'updatedBy', 'updatedAt'])
@@ -164,7 +180,7 @@ service cloud.firestore {
     // --- Collection Rules ---
     match /pecas/{pecaId} {
       allow get: if isValidId(pecaId);
-      allow list: if isValidCategory(resource.data.category);
+      allow list: if isAdmin() || isValidCategory(resource.data.category);
       allow create: if isValidId(pecaId)
         && isAdmin()
         && isValidPeca(incoming())
@@ -180,27 +196,33 @@ service cloud.firestore {
         && (
           incoming().diff(existing()).affectedKeys().hasOnly(['sold', 'updatedAt']) ||
           incoming().diff(existing()).affectedKeys().hasOnly(['parts', 'sold', 'updatedAt']) ||
-          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'size', 'price', 'category', 'desc', 'badgeText', 'media', 'parts', 'sold', 'updatedAt'])
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'size', 'price', 'category', 'desc', 'badgeText', 'sku', 'brand', 'buyCost', 'media', 'parts', 'sold', 'updatedAt'])
         );
       allow delete: if isValidId(pecaId) && isAdmin();
     }
 
     match /config/{configId} {
-      allow get: if isValidId(configId) && configId == 'loja';
+      allow get: if isValidId(configId) && (
+        configId == 'loja' ||
+        (configId == 'pdv' && isAdmin())
+      );
       allow list: if false;
       allow create: if isValidId(configId)
-        && configId == 'loja'
         && isAdmin()
-        && isValidLojaConfig(incoming())
+        && (
+          (configId == 'loja' && isValidLojaConfig(incoming())) ||
+          (configId == 'pdv' && isValidPdvConfig(incoming()))
+        )
         && incoming().updatedBy == request.auth.uid
         && incoming().updatedAt == request.time;
       allow update: if isValidId(configId)
-        && configId == 'loja'
         && isAdmin()
-        && isValidLojaConfig(incoming())
         && incoming().updatedBy == request.auth.uid
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['logoUrl', 'updatedBy', 'updatedAt']);
+        && (
+          (configId == 'loja' && isValidLojaConfig(incoming()) && incoming().diff(existing()).affectedKeys().hasOnly(['logoUrl', 'updatedBy', 'updatedAt'])) ||
+          (configId == 'pdv' && isValidPdvConfig(incoming()) && incoming().diff(existing()).affectedKeys().hasOnly(['storeId', 'pdvToken', 'webhookUrl', 'outboundUrl', 'autoSync', 'lastOutboundSyncAt', 'updatedBy', 'updatedAt']))
+        );
       allow delete: if false;
     }
 

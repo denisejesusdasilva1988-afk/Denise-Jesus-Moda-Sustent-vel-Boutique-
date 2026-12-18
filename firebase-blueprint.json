@@ -47,6 +47,21 @@
           "maxLength": 40,
           "description": "Texto opcional exibido sobre a imagem do produto (ex: Achadinho Raro)"
         },
+        "sku": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "Código ou SKU opcional da peça para integração com PDV"
+        },
+        "brand": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Marca opcional da peça para estoque e contabilidade"
+        },
+        "buyCost": {
+          "type": "string",
+          "maxLength": 30,
+          "description": "Preço de custo opcional da peça para cálculo de lucro no PDV"
+        },
         "sold": {
           "type": "boolean",
           "description": "Indica se a peça já foi vendida"
@@ -104,6 +119,60 @@
         }
       },
       "required": ["logoUrl", "updatedBy", "updatedAt"]
+    },
+    "PdvConfig": {
+      "title": "Configuração Calculadora Cérebro PDV",
+      "description": "Credenciais privadas da administradora para sincronização entre a loja online e o PDV físico.",
+      "type": "object",
+      "properties": {
+        "storeId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "ID da loja no Calculadora Cérebro PDV"
+        },
+        "pdvToken": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 256,
+          "description": "Token secreto X-Brecho-Token gerado no PDV"
+        },
+        "webhookUrl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300,
+          "description": "Endpoint HTTPS do webhook do PDV"
+        },
+        "outboundUrl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300,
+          "description": "Endpoint HTTPS de baixas da loja física"
+        },
+        "autoSync": {
+          "type": "boolean",
+          "description": "Ativa o envio automático ao cadastrar ou vender peças"
+        },
+        "lastOutboundSyncAt": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "Data/hora ISO da última sincronização de baixas"
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID da administradora que salvou a configuração"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data/hora da atualização no servidor"
+        }
+      },
+      "required": ["storeId", "pdvToken", "webhookUrl", "outboundUrl", "autoSync", "updatedBy", "updatedAt"]
     },
     "VitrineSlide": {
       "title": "Imagem da Vitrine Estática",
@@ -178,9 +247,13 @@
       "schema": { "$ref": "#/entities/Peca" },
       "description": "Coleção pública de leitura com as peças e achadinhos raros da vitrine; escrita restrita à administradora."
     },
-    "/config/{configId}": {
+    "/config/loja": {
       "schema": { "$ref": "#/entities/LojaConfig" },
       "description": "Configuração pública da vitrine (ex: /config/loja); escrita restrita à administradora."
+    },
+    "/config/pdv": {
+      "schema": { "$ref": "#/entities/PdvConfig" },
+      "description": "Credenciais privadas de integração com Calculadora Cérebro PDV; leitura e escrita estritamente restritas à administradora."
     },
     "/vitrine/{slideId}": {
       "schema": { "$ref": "#/entities/VitrineSlide" },

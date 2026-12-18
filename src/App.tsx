@@ -16,8 +16,10 @@ import {
   where,
 } from 'firebase/firestore';
 import {
+  ArrowDownUp,
   ImagePlus,
   Images,
+  Link2,
   LogOut,
   MessageCircle,
   Plus,
@@ -32,6 +34,7 @@ import { FeaturedCategories } from './components/FeaturedCategories';
 import { Hero } from './components/Hero';
 import { InfoSection } from './components/InfoSection';
 import { Navbar } from './components/Navbar';
+import { PdvIntegrationModal } from './components/PdvIntegrationModal';
 import { PecaFormModal } from './components/PecaFormModal';
 import { ProductCard } from './components/ProductCard';
 import { ProductDetailModal } from './components/ProductDetailModal';
@@ -47,9 +50,11 @@ import {
 } from './firebase';
 import {
   BagSelection,
+  DEFAULT_PDV_CONFIG,
   DEFAULT_VITRINE_SLIDES,
   FilterOption,
   MediaItem,
+  PdvConfig,
   Peca,
   PecaCategory,
   PecaPart,
@@ -66,6 +71,12 @@ import {
   getPecaAvailability,
   sumPartsPrice,
 } from './utils/media';
+import {
+  fetchPdvOutboundSales,
+  matchPdvRecordToPeca,
+  PdvWebhookEvent,
+  sendPdvWebhook,
+} from './utils/pdvSync';
 import {
   CachedPeca,
   CachedVitrineSlides,
@@ -128,6 +139,16 @@ export default function App() {
   const [quotaExceeded, setQuotaExceeded] = useState(false);
   const [isRefreshingCatalog, setIsRefreshingCatalog] = useState(false);
   const [fatalError, setFatalError] = useState<Error | null>(null);
+
+  const [pdvConfig, setPdvConfig] = useState<PdvConfig>(DEFAULT_PDV_CONFIG);
+  const [isPdvModalOpen, setIsPdvModalOpen] = useState(false);
+  const [isSyncingOutbound, setIsSyncingOutbound] = useState(false);
+  const [isPushingCatalog, setIsPushingCatalog] = useState(false);
+  const [pdvPushProgress, setPdvPushProgress] = useState<{
+    current: number;
+    total: number;
+  } | null>(null);
+  const [pdvLastSummary, setPdvLastSummary] = useState<string | null>(null);
 
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null,
@@ -193,6 +214,46 @@ export default function App() {
     });
     return () => unsubscribe();
   }, []);
+
+  // Load private PDV integration config only when authenticated as verified admin
+  useEffect(() => {
+    if (!user || !isAdmin) {
+      setPdvConfig(DEFAULT_PDV_CONFIG);
+      return;
+    }
+    let cancelled = false;
+    const loadPdvConfig = async () => {
+      try {
+        const snap = await getDoc(doc(db, 'config', 'pdv'));
+        if (cancelled || !snap.exists()) return;
+        const data = snap.data() as Partial<PdvConfig>;
+        setPdvConfig({
+          storeId:
+            typeof data.storeId === 'string' && data.storeId.trim()
+              ? data.storeId.trim()
+              : DEFAULT_PDV_CONFIG.storeId,
+          pdvToken: typeof data.pdvToken === 'string' ? data.pdvToken : '',
+          webhookUrl:
+            typeof data.webhookUrl === 'string' && data.webhookUrl.trim()
+              ? data.webhookUrl.trim()
+              : DEFAULT_PDV_CONFIG.webhookUrl,
+          outboundUrl:
+            typeof data.outboundUrl === 'string' && data.outboundUrl.trim()
+              ? data.outboundUrl.trim()
+              : DEFAULT_PDV_CONFIG.outboundUrl,
+          autoSync: typeof data.autoSync === 'boolean' ? data.autoSync : true,
+          lastOutboundSyncAt:
+            typeof data.lastOutboundSyncAt === 'string' ? data.lastOutboundSyncAt : undefined,
+        });
+      } catch {
+        // Ignore read error when offline
+      }
+    };
+    void loadPdvConfig();
+    return () => {
+      cancelled = true;
+    };
+  }, [user, isAdmin]);
 
   const loadCatalog = useCallback(async (forceRefresh = false) => {
     const cached = await readCacheEntry<CachedPeca[]>('pecas');
@@ -564,7 +625,215 @@ export default function App() {
     await signOut(auth);
     setIsAdminMode(false);
     setIsAdmin(false);
+    setPdvConfig(DEFAULT_PDV_CONFIG);
     showToast('success', 'Sessão de gerenciamento encerrada.');
+  };
+
+  const notifyPdvPieceEvent = useCallback(
+    async (event: PdvWebhookEvent, peca: Peca) => {
+      if (!pdvConfig.autoSync || !pdvConfig.pdvToken.trim()) return;
+      const result = await sendPdvWebhook(pdvConfig, event, peca);
+      if (result.ok) {
+        setPdvLastSummary(`PDV sincronizado (${event}) para "${peca.title}".`);
+      } else if (!result.skipped && result.message) {
+        setPdvLastSummary(`Aviso PDV: ${result.message}`);
+        showToast('error', `Peça salva na vitrine, mas o PDV avisou: ${result.message}`);
+      }
+    },
+    [pdvConfig],
+  );
+
+  const handleSavePdvConfig = async (nextConfig: PdvConfig) => {
+    const activeUser = auth.currentUser || user;
+    if (!activeUser || !isAdmin) {
+      throw new Error('Entre como administradora para salvar as configurações do PDV.');
+    }
+    try {
+      await setDoc(doc(db, 'config', 'pdv'), {
+        storeId: nextConfig.storeId.trim(),
+        pdvToken: nextConfig.pdvToken.trim(),
+        webhookUrl: nextConfig.webhookUrl.trim(),
+        outboundUrl: nextConfig.outboundUrl.trim(),
+        autoSync: Boolean(nextConfig.autoSync),
+        ...(nextConfig.lastOutboundSyncAt
+          ? { lastOutboundSyncAt: nextConfig.lastOutboundSyncAt }
+          : {}),
+        updatedBy: activeUser.uid,
+        updatedAt: serverTimestamp(),
+      });
+      setPdvConfig(nextConfig);
+    } catch (err) {
+      try {
+        handleFirestoreError(err, OperationType.WRITE, 'config/pdv');
+      } catch (wrappedErr) {
+        throw new Error(formatSaveErrorMessage(wrappedErr));
+      }
+    }
+  };
+
+  const handleSyncPdvOutbound = async (overrideConfig?: PdvConfig) => {
+    if (!user || !isAdmin || isSyncingOutbound) return;
+    const activeConfig = overrideConfig || pdvConfig;
+    if (!activeConfig.pdvToken.trim()) {
+      setIsPdvModalOpen(true);
+      showToast('error', 'Cole o Token X-Brecho-Token gerado no PDV para sincronizar as baixas.');
+      return;
+    }
+
+    setIsSyncingOutbound(true);
+    try {
+      const response = await fetchPdvOutboundSales(activeConfig);
+      if (!response.ok) {
+        const errMsg = response.message || 'Não foi possível buscar as baixas do PDV.';
+        setPdvLastSummary(errMsg);
+        showToast('error', errMsg);
+        return;
+      }
+
+      if (response.records.length === 0) {
+        const summary = 'Nenhuma baixa pendente da loja física no momento.';
+        setPdvLastSummary(summary);
+        showToast('success', summary);
+        return;
+      }
+
+      let updatedCount = 0;
+      const workingItems = [...items];
+
+      for (const record of response.records) {
+        const idx = workingItems.findIndex((candidate) => {
+          const matched = matchPdvRecordToPeca(record, [candidate]);
+          return Boolean(matched);
+        });
+        if (idx === -1) continue;
+
+        const target = workingItems[idx];
+        const availability = getPecaAvailability(target);
+        if (availability.isFullySold) continue;
+
+        if (availability.isSet) {
+          const targetPartName = (record.partName || '').trim().toLowerCase();
+          const targetPartId = (record.partId || '').trim();
+          const hasSpecificPart = Boolean(targetPartName || targetPartId);
+
+          const nextParts = availability.parts.map((p, pIdx) => {
+            const matchesPart =
+              (targetPartId && p.id === targetPartId) ||
+              (targetPartName && p.name.trim().toLowerCase() === targetPartName);
+            return {
+              id: (p.id && p.id.trim().slice(0, 128)) || `parte_${pIdx}`,
+              name: p.name.trim().slice(0, SCHEMA_LIMITS.PART_NAME_MAX) || `Peça ${pIdx + 1}`,
+              size: (p.size || '').trim().slice(0, SCHEMA_LIMITS.PART_SIZE_MAX),
+              desc: (p.desc || '').trim().slice(0, SCHEMA_LIMITS.PART_DESC_MAX),
+              price: p.price.trim().slice(0, SCHEMA_LIMITS.PART_PRICE_MAX) || 'R$ 10,00',
+              sold: hasSpecificPart ? (matchesPart ? true : Boolean(p.sold)) : true,
+            };
+          });
+          const nextAllSold = nextParts.every((p) => p.sold);
+
+          await updateDoc(doc(db, 'pecas', target.id), {
+            parts: nextParts,
+            sold: nextAllSold,
+            updatedAt: serverTimestamp(),
+          });
+          workingItems[idx] = {
+            ...target,
+            parts: nextParts,
+            sold: nextAllSold,
+            updatedAt: Timestamp.now(),
+          };
+          updatedCount += 1;
+        } else {
+          await updateDoc(doc(db, 'pecas', target.id), {
+            sold: true,
+            updatedAt: serverTimestamp(),
+          });
+          workingItems[idx] = {
+            ...target,
+            sold: true,
+            updatedAt: Timestamp.now(),
+          };
+          updatedCount += 1;
+        }
+      }
+
+      if (updatedCount > 0) {
+        setItems(workingItems);
+        void writeCacheEntry('pecas', serializePecas(workingItems));
+      }
+
+      const nowIso = new Date().toISOString();
+      const updatedCfg: PdvConfig = { ...activeConfig, lastOutboundSyncAt: nowIso };
+      setPdvConfig(updatedCfg);
+      try {
+        await handleSavePdvConfig(updatedCfg);
+      } catch {
+        // Non-blocking timestamp update
+      }
+
+      const summary =
+        updatedCount > 0
+          ? `${updatedCount} peça(s) marcada(s) como vendida(s) pelo balcão do PDV!`
+          : `PDV consultado (${response.records.length} registro(s)): nenhuma peça nova para dar baixa.`;
+      setPdvLastSummary(summary);
+      showToast('success', summary);
+    } catch (err) {
+      try {
+        handleFirestoreError(err, OperationType.UPDATE, 'pecas');
+      } catch (wrappedErr) {
+        const msg = formatSaveErrorMessage(wrappedErr);
+        setPdvLastSummary(msg);
+        showToast('error', msg);
+      }
+    } finally {
+      setIsSyncingOutbound(false);
+    }
+  };
+
+  const handlePushCatalogToPdv = async (overrideConfig?: PdvConfig) => {
+    if (!user || !isAdmin || isPushingCatalog) return;
+    const activeConfig = overrideConfig || pdvConfig;
+    if (!activeConfig.pdvToken.trim()) {
+      showToast('error', 'Cole o Token X-Brecho-Token antes de enviar o catálogo.');
+      return;
+    }
+    if (items.length === 0) return;
+
+    setIsPushingCatalog(true);
+    setPdvPushProgress({ current: 0, total: items.length });
+    let sentOk = 0;
+    let firstError = '';
+
+    try {
+      for (let i = 0; i < items.length; i++) {
+        const piece = items[i];
+        setPdvPushProgress({ current: i + 1, total: items.length });
+        const availability = getPecaAvailability(piece);
+        const event: PdvWebhookEvent = availability.isFullySold ? 'piece.sold' : 'piece.created';
+        const res = await sendPdvWebhook(activeConfig, event, piece);
+        if (res.ok) {
+          sentOk += 1;
+        } else if (!firstError && res.message) {
+          firstError = res.message;
+        }
+      }
+      if (sentOk === items.length) {
+        const msg = `Todas as ${sentOk} peças foram enviadas para o Calculadora Cérebro PDV!`;
+        setPdvLastSummary(msg);
+        showToast('success', msg);
+      } else if (sentOk > 0) {
+        const msg = `${sentOk} de ${items.length} peças enviadas ao PDV. ${firstError}`;
+        setPdvLastSummary(msg);
+        showToast('error', msg);
+      } else {
+        const msg = firstError || 'Não foi possível enviar as peças ao PDV agora.';
+        setPdvLastSummary(msg);
+        showToast('error', msg);
+      }
+    } finally {
+      setIsPushingCatalog(false);
+      setPdvPushProgress(null);
+    }
   };
 
   const handleReauthGoogle = async (): Promise<boolean> => {
@@ -614,6 +883,9 @@ export default function App() {
     category: PecaCategory;
     desc: string;
     badgeText: string;
+    sku: string;
+    brand: string;
+    buyCost: string;
     media: MediaItem[];
     parts: PecaPart[];
     sold: boolean;
@@ -650,6 +922,9 @@ export default function App() {
     const safePrice = (payload.price.trim() || 'R$ 10,00').slice(0, SCHEMA_LIMITS.PRICE_MAX);
     const safeDesc = payload.desc.trim().slice(0, SCHEMA_LIMITS.DESC_MAX);
     const safeBadge = payload.badgeText.trim().slice(0, SCHEMA_LIMITS.BADGE_MAX);
+    const safeSku = payload.sku.trim().slice(0, SCHEMA_LIMITS.SKU_MAX);
+    const safeBrand = payload.brand.trim().slice(0, SCHEMA_LIMITS.BRAND_MAX);
+    const safeBuyCost = payload.buyCost.trim().slice(0, SCHEMA_LIMITS.BUY_COST_MAX);
     const safeCategory: PecaCategory = SCHEMA_LIMITS.ALLOWED_CATEGORIES.includes(payload.category)
       ? payload.category
       : 'blusas';
@@ -698,6 +973,9 @@ export default function App() {
           price: safePrice,
           desc: safeDesc,
           badgeText: safeBadge,
+          sku: safeSku,
+          brand: safeBrand,
+          buyCost: safeBuyCost,
           media: sanitizedMedia,
           parts: sanitizedParts,
         }),
@@ -715,31 +993,38 @@ export default function App() {
           category: safeCategory,
           desc: safeDesc,
           badgeText: safeBadge,
+          sku: safeSku,
+          brand: safeBrand,
+          buyCost: safeBuyCost,
           media: sanitizedMedia,
           parts: sanitizedParts,
           sold: payload.sold,
           updatedAt: serverTimestamp(),
         });
-        const nextItems = items.map((it) =>
-          it.id === editingItem.id
-            ? {
-                ...it,
-                title: safeTitle,
-                size: safeSize,
-                price: safePrice,
-                category: safeCategory,
-                desc: safeDesc,
-                badgeText: safeBadge,
-                media: sanitizedMedia,
-                parts: sanitizedParts,
-                sold: payload.sold,
-                updatedAt: nowTs,
-              }
-            : it,
-        );
+        const updatedPeca: Peca = {
+          ...editingItem,
+          title: safeTitle,
+          size: safeSize,
+          price: safePrice,
+          category: safeCategory,
+          desc: safeDesc,
+          badgeText: safeBadge,
+          sku: safeSku,
+          brand: safeBrand,
+          buyCost: safeBuyCost,
+          media: sanitizedMedia,
+          parts: sanitizedParts,
+          sold: payload.sold,
+          updatedAt: nowTs,
+        };
+        const nextItems = items.map((it) => (it.id === editingItem.id ? updatedPeca : it));
         setItems(nextItems);
         void writeCacheEntry('pecas', serializePecas(nextItems));
         showToast('success', `"${safeTitle}" atualizada na vitrine.`);
+        void notifyPdvPieceEvent(
+          payload.sold && !editingItem.sold ? 'piece.sold' : 'piece.updated',
+          updatedPeca,
+        );
       } else {
         const docRef = await addDoc(collection(db, 'pecas'), {
           title: safeTitle,
@@ -748,6 +1033,9 @@ export default function App() {
           category: safeCategory,
           desc: safeDesc,
           badgeText: safeBadge,
+          sku: safeSku,
+          brand: safeBrand,
+          buyCost: safeBuyCost,
           sold: payload.sold,
           media: sanitizedMedia,
           parts: sanitizedParts,
@@ -760,9 +1048,12 @@ export default function App() {
           title: safeTitle,
           size: safeSize,
           price: safePrice,
-          category: payload.category,
+          category: safeCategory,
           desc: safeDesc,
           badgeText: safeBadge,
+          sku: safeSku,
+          brand: safeBrand,
+          buyCost: safeBuyCost,
           sold: payload.sold,
           media: sanitizedMedia,
           parts: sanitizedParts,
@@ -774,6 +1065,7 @@ export default function App() {
         setItems(nextItems);
         void writeCacheEntry('pecas', serializePecas(nextItems));
         showToast('success', `"${safeTitle}" publicada na vitrine!`);
+        void notifyPdvPieceEvent(payload.sold ? 'piece.sold' : 'piece.created', createdPeca);
       }
     };
 
@@ -856,16 +1148,13 @@ export default function App() {
       }
 
       const nowTs = Timestamp.now();
-      const nextItems = items.map((it) =>
-        it.id === item.id
-          ? {
-              ...it,
-              sold: nextSold,
-              ...(updatedParts ? { parts: updatedParts } : {}),
-              updatedAt: nowTs,
-            }
-          : it,
-      );
+      const updatedItem: Peca = {
+        ...item,
+        sold: nextSold,
+        ...(updatedParts ? { parts: updatedParts } : {}),
+        updatedAt: nowTs,
+      };
+      const nextItems = items.map((it) => (it.id === item.id ? updatedItem : it));
       setItems(nextItems);
       void writeCacheEntry('pecas', serializePecas(nextItems));
       showToast(
@@ -874,6 +1163,7 @@ export default function App() {
           ? `"${item.title}" marcada como vendida.`
           : `"${item.title}" voltou para disponíveis.`,
       );
+      void notifyPdvPieceEvent(nextSold ? 'piece.sold' : 'piece.updated', updatedItem);
     } catch (err) {
       try {
         handleFirestoreError(err, OperationType.UPDATE, `pecas/${item.id}`);
@@ -923,11 +1213,8 @@ export default function App() {
       }
 
       const nowTs = Timestamp.now();
-      const nextItems = items.map((it) =>
-        it.id === item.id
-          ? { ...it, parts: updatedParts, sold: allSold, updatedAt: nowTs }
-          : it,
-      );
+      const updatedItem: Peca = { ...item, parts: updatedParts, sold: allSold, updatedAt: nowTs };
+      const nextItems = items.map((it) => (it.id === item.id ? updatedItem : it));
       setItems(nextItems);
       void writeCacheEntry('pecas', serializePecas(nextItems));
       showToast(
@@ -938,6 +1225,7 @@ export default function App() {
             : `Apenas "${target.name}" foi marcada como vendida!`
           : `"${target.name}" voltou a ficar disponível.`,
       );
+      void notifyPdvPieceEvent(allSold && !target.sold ? 'piece.sold' : 'piece.updated', updatedItem);
     } catch (err) {
       try {
         handleFirestoreError(err, OperationType.UPDATE, `pecas/${item.id}`);
@@ -1346,6 +1634,34 @@ export default function App() {
 
                 <button
                   type="button"
+                  onClick={() => void handleSyncPdvOutbound()}
+                  disabled={isSyncingOutbound}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#EAE2D3] border border-[#C5A059] text-[#293527] text-xs font-bold hover:bg-[#E2D9C8] transition-colors disabled:opacity-60 cursor-pointer"
+                >
+                  <ArrowDownUp
+                    className={`w-3.5 h-3.5 ${isSyncingOutbound ? 'animate-spin' : ''}`}
+                    aria-hidden="true"
+                  />
+                  <span>
+                    {isSyncingOutbound
+                      ? 'Sincronizando PDV...'
+                      : 'Sincronizar Baixas da Loja Física'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setIsPdvModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#3B4A38] bg-white text-[#3B4A38] text-xs font-semibold hover:bg-[#F7F3EB] transition-colors cursor-pointer"
+                >
+                  <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>
+                    {pdvConfig.pdvToken.trim() ? 'PDV Cérebro (Ativo)' : 'Configurar Token PDV'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => void handleRefreshFromCloud()}
                   disabled={isRefreshingCatalog}
                   className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-[#293527] text-xs font-semibold hover:bg-[#F7F3EB] transition-colors disabled:opacity-60 cursor-pointer"
@@ -1579,6 +1895,20 @@ export default function App() {
         onClose={() => setIsVitrineManagerOpen(false)}
         onSaveSlide={handleSaveVitrineSlide}
         onRestoreDefaultSlide={handleRestoreDefaultVitrineSlide}
+      />
+
+      <PdvIntegrationModal
+        isOpen={isPdvModalOpen}
+        config={pdvConfig}
+        catalogCount={items.length}
+        isSyncingOutbound={isSyncingOutbound}
+        isPushingCatalog={isPushingCatalog}
+        pushProgress={pdvPushProgress}
+        lastSyncSummary={pdvLastSummary}
+        onClose={() => setIsPdvModalOpen(false)}
+        onSaveConfig={handleSavePdvConfig}
+        onSyncOutbound={handleSyncPdvOutbound}
+        onPushCatalog={handlePushCatalogToPdv}
       />
     </div>
   );

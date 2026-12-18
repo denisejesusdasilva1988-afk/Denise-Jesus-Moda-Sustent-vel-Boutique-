@@ -36,6 +36,9 @@ export interface Peca {
   category: PecaCategory;
   desc: string;
   badgeText?: string;
+  sku?: string;
+  brand?: string;
+  buyCost?: string;
   sold: boolean;
   media: MediaItem[];
   parts?: PecaPart[];
@@ -43,6 +46,25 @@ export interface Peca {
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
 }
+
+export interface PdvConfig {
+  storeId: string;
+  pdvToken: string;
+  webhookUrl: string;
+  outboundUrl: string;
+  autoSync: boolean;
+  lastOutboundSyncAt?: string;
+  updatedBy?: string;
+  updatedAt?: Timestamp | null;
+}
+
+export const DEFAULT_PDV_CONFIG: PdvConfig = {
+  storeId: 'brecho_JXKVlmXi3cRQuKspV4TiRHG7',
+  pdvToken: '',
+  webhookUrl: 'https://calculadoracerebro.com.br/api/brecho-site/webhook',
+  outboundUrl: 'https://calculadoracerebro.com.br/api/brecho-site/outbound',
+  autoSync: true,
+};
 
 export interface BagSelection {
   pecaId: string;
@@ -144,6 +166,10 @@ export const SCHEMA_LIMITS = {
   PRICE_MAX: 30,
   DESC_MAX: 600,
   BADGE_MAX: 40,
+  SKU_MAX: 60,
+  BRAND_MAX: 80,
+  BUY_COST_MAX: 30,
+  PDV_TOKEN_MAX: 256,
   CAPTION_MAX: 120,
   MEDIA_MAX_ITEMS: 15,
   MEDIA_SRC_MAX_CHARS: 450000,
