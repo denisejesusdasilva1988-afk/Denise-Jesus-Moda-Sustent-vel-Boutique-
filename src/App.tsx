@@ -917,14 +917,30 @@ export default function App() {
       throw new Error('Entre com a conta Google da loja para salvar alterações.');
     }
 
-    const safeTitle = (payload.title.trim() || 'Peça da Vitrine').slice(0, SCHEMA_LIMITS.TITLE_MAX);
-    const safeSize = (payload.size.trim() || 'Tamanho Único').slice(0, SCHEMA_LIMITS.SIZE_MAX);
-    const safePrice = (payload.price.trim() || 'R$ 10,00').slice(0, SCHEMA_LIMITS.PRICE_MAX);
-    const safeDesc = payload.desc.trim().slice(0, SCHEMA_LIMITS.DESC_MAX);
-    const safeBadge = payload.badgeText.trim().slice(0, SCHEMA_LIMITS.BADGE_MAX);
-    const safeSku = payload.sku.trim().slice(0, SCHEMA_LIMITS.SKU_MAX);
-    const safeBrand = payload.brand.trim().slice(0, SCHEMA_LIMITS.BRAND_MAX);
-    const safeBuyCost = payload.buyCost.trim().slice(0, SCHEMA_LIMITS.BUY_COST_MAX);
+    const sliceUtf8Bytes = (value: string, maxBytes: number): string => {
+      if (!value) return '';
+      if (typeof TextEncoder === 'undefined') return value.slice(0, maxBytes);
+      const encoder = new TextEncoder();
+      if (encoder.encode(value).length <= maxBytes) return value;
+      let out = '';
+      let usedBytes = 0;
+      for (const ch of value) {
+        const chBytes = encoder.encode(ch).length;
+        if (usedBytes + chBytes > maxBytes) break;
+        out += ch;
+        usedBytes += chBytes;
+      }
+      return out.trim();
+    };
+
+    const safeTitle = sliceUtf8Bytes(payload.title.trim() || 'Peça da Vitrine', SCHEMA_LIMITS.TITLE_MAX) || 'Peça da Vitrine';
+    const safeSize = sliceUtf8Bytes(payload.size.trim() || 'Tamanho Único', SCHEMA_LIMITS.SIZE_MAX) || 'Tamanho Único';
+    const safePrice = sliceUtf8Bytes(payload.price.trim() || 'R$ 10,00', SCHEMA_LIMITS.PRICE_MAX) || 'R$ 10,00';
+    const safeDesc = sliceUtf8Bytes(payload.desc.trim(), SCHEMA_LIMITS.DESC_MAX);
+    const safeBadge = sliceUtf8Bytes(payload.badgeText.trim(), SCHEMA_LIMITS.BADGE_MAX);
+    const safeSku = sliceUtf8Bytes(payload.sku.trim(), SCHEMA_LIMITS.SKU_MAX);
+    const safeBrand = sliceUtf8Bytes(payload.brand.trim(), SCHEMA_LIMITS.BRAND_MAX);
+    const safeBuyCost = sliceUtf8Bytes(payload.buyCost.trim(), SCHEMA_LIMITS.BUY_COST_MAX);
     const safeCategory: PecaCategory = SCHEMA_LIMITS.ALLOWED_CATEGORIES.includes(payload.category)
       ? payload.category
       : 'blusas';
@@ -934,11 +950,11 @@ export default function App() {
       .slice(0, SCHEMA_LIMITS.MEDIA_MAX_ITEMS)
       .map((m) => {
         const cleanItem: MediaItem = { type: m.type, src: m.src.trim() };
-        if (m.partId && m.partId.trim().length > 0) {
-          cleanItem.partId = m.partId.trim().slice(0, 128);
+        if (m.partId && /^[a-zA-Z0-9_-]{1,128}$/.test(m.partId.trim())) {
+          cleanItem.partId = m.partId.trim();
         }
         if (m.label && m.label.trim().length > 0) {
-          cleanItem.label = m.label.trim().slice(0, SCHEMA_LIMITS.MEDIA_LABEL_MAX);
+          cleanItem.label = sliceUtf8Bytes(m.label.trim(), SCHEMA_LIMITS.MEDIA_LABEL_MAX);
         }
         return cleanItem;
       });
@@ -950,11 +966,14 @@ export default function App() {
     const sanitizedParts: PecaPart[] = payload.parts
       .slice(0, SCHEMA_LIMITS.PARTS_MAX_ITEMS)
       .map((p, idx) => ({
-        id: (p.id && p.id.trim().slice(0, 128)) || `parte_${Date.now()}_${idx}`,
-        name: (p.name.trim() || `Peça ${idx + 1}`).slice(0, SCHEMA_LIMITS.PART_NAME_MAX),
-        size: (p.size || '').trim().slice(0, SCHEMA_LIMITS.PART_SIZE_MAX),
-        desc: (p.desc || '').trim().slice(0, SCHEMA_LIMITS.PART_DESC_MAX),
-        price: (p.price.trim() || 'R$ 10,00').slice(0, SCHEMA_LIMITS.PART_PRICE_MAX),
+        id:
+          p.id && /^[a-zA-Z0-9_-]{1,128}$/.test(p.id.trim())
+            ? p.id.trim()
+            : `parte_${Date.now()}_${idx}`,
+        name: sliceUtf8Bytes(p.name.trim() || `Peça ${idx + 1}`, SCHEMA_LIMITS.PART_NAME_MAX) || `Peça ${idx + 1}`,
+        size: sliceUtf8Bytes((p.size || '').trim(), SCHEMA_LIMITS.PART_SIZE_MAX),
+        desc: sliceUtf8Bytes((p.desc || '').trim(), SCHEMA_LIMITS.PART_DESC_MAX),
+        price: sliceUtf8Bytes(p.price.trim() || 'R$ 10,00', SCHEMA_LIMITS.PART_PRICE_MAX) || 'R$ 10,00',
         sold: Boolean(p.sold),
       }));
 
@@ -1080,7 +1099,7 @@ export default function App() {
         const rawMsg = wrapped instanceof Error ? wrapped.message : String(wrapped);
         if (rawMsg.toLowerCase().includes('permission')) {
           throw new Error(
-            `${formatSaveErrorMessage(wrapped)} [verif:${claimVerified} · adminEmail:${claimEmail === STORE_INFO.adminEmail.toLowerCase()} · cat:${safeCategory} · partes:${sanitizedParts.length} · midias:${sanitizedMedia.length} · maxItem:${Math.round(maxMediaLen / 1024)}KB · total:${approxKB}KB]`,
+            `${formatSaveErrorMessage(wrapped)} [verif:${claimVerified} · adminEmail:${claimEmail === STORE_INFO.adminEmail.toLowerCase()} · cat:${safeCategory} · t:${safeTitle.length} · d:${safeDesc.length} · b:${safeBadge.length} · partes:${sanitizedParts.length} · midias:${sanitizedMedia.length} · maxItem:${Math.round(maxMediaLen / 1024)}KB · total:${approxKB}KB]`,
           );
         }
         throw wrapped;

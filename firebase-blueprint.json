@@ -39,7 +39,7 @@
         },
         "desc": {
           "type": "string",
-          "maxLength": 600,
+          "maxLength": 1000,
           "description": "Descrição da peça ou conjunto"
         },
         "badgeText": {

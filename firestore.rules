@@ -114,7 +114,7 @@ service cloud.firestore {
         && data.size is string && data.size.size() >= 1 && data.size.size() <= 40
         && data.price is string && data.price.size() >= 1 && data.price.size() <= 30
         && isValidCategory(data.category)
-        && data.desc is string && data.desc.size() <= 600
+        && data.desc is string && data.desc.size() <= 1000
         && (!('badgeText' in data) || (data.badgeText is string && data.badgeText.size() <= 40))
         && (!('sku' in data) || (data.sku is string && data.sku.size() <= 60))
         && (!('brand' in data) || (data.brand is string && data.brand.size() <= 80))
