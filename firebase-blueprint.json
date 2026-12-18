@@ -33,7 +33,9 @@
             "boutique",
             "madureira",
             "kit-4-brinde",
-            "achadinhos"
+            "achadinhos",
+            "lotes",
+            "fardos"
           ],
           "description": "Categoria da vitrine"
         },
@@ -104,6 +106,10 @@
           "minLength": 1,
           "maxLength": 450000,
           "description": "URL ou Data URL da logomarca da loja"
+        },
+        "storefront": {
+          "type": "object",
+          "description": "Textos editáveis da vitrine, Novidades da Semana, banner de promoção, kit 4+1, categorias, lotes, fardos e seção de entrega"
         },
         "updatedBy": {
           "type": "string",
@@ -240,6 +246,157 @@
         }
       },
       "required": ["email", "createdAt"]
+    },
+    "Agendamento": {
+      "title": "Agendamento de Atendimento Presencial",
+      "description": "Solicitação e confirmação de dia e horário para visita presencial ao endereço fixo do brechó.",
+      "type": "object",
+      "properties": {
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "description": "Data solicitada no formato YYYY-MM-DD"
+        },
+        "time": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 5,
+          "pattern": "^[0-9]{2}:[0-9]{2}$",
+          "description": "Horário solicitado no formato HH:MM"
+        },
+        "slotKey": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 16,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}$",
+          "description": "Chave única do horário no calendário (YYYY-MM-DD_HH-MM)"
+        },
+        "clientName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "description": "Nome da cliente que agendou"
+        },
+        "whatsapp": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 25,
+          "description": "Telefone WhatsApp da cliente para confirmação"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 240,
+          "description": "Observação opcional sobre o que deseja experimentar ou conferir"
+        },
+        "acceptedCommitment": {
+          "type": "boolean",
+          "description": "Confirmação expressa do compromisso de comparecimento responsável"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "confirmed", "blocked", "cancelled", "no_show"],
+          "description": "Situação do agendamento analisada pela Denise"
+        },
+        "adminNote": {
+          "type": "string",
+          "maxLength": 240,
+          "description": "Nota privada da administradora sobre o atendimento ou falta"
+        },
+        "confirmedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID da administradora que confirmou ou alterou o status"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data/hora do pedido no servidor"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data/hora da última atualização no servidor"
+        }
+      },
+      "required": ["date", "time", "slotKey", "clientName", "whatsapp", "notes", "acceptedCommitment", "status", "createdAt", "updatedAt"]
+    },
+    "AgendaSlot": {
+      "title": "Disponibilidade do Horário",
+      "description": "Espelho público sem dados pessoais para impedir agendamentos duplicados no calendário.",
+      "type": "object",
+      "properties": {
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "description": "Data do horário no formato YYYY-MM-DD"
+        },
+        "time": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 5,
+          "pattern": "^[0-9]{2}:[0-9]{2}$",
+          "description": "Horário no formato HH:MM"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "confirmed", "blocked"],
+          "description": "Ocupação pública do horário"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data/hora da atualização no servidor"
+        }
+      },
+      "required": ["date", "time", "status", "updatedAt"]
+    },
+    "Comunicado": {
+      "title": "Comunicado e Push da Loja",
+      "description": "Comunicados e avisos de Novidades da Semana publicados pela administradora para exibição no site e notificações push.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120,
+          "description": "Título curto da notificação ou comunicado"
+        },
+        "body": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 320,
+          "description": "Mensagem do comunicado ou novidade da semana"
+        },
+        "tag": {
+          "type": "string",
+          "enum": ["novidades", "comunicado", "promocao"],
+          "description": "Tipo do aviso"
+        },
+        "targetHash": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Seção de destino ao clicar na notificação (ex: #vitrine)"
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID da administradora que publicou o comunicado"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data/hora do envio no servidor"
+        }
+      },
+      "required": ["title", "body", "tag", "targetHash", "createdBy", "createdAt"]
     }
   },
   "firestore": {
@@ -258,6 +415,18 @@
     "/vitrine/{slideId}": {
       "schema": { "$ref": "#/entities/VitrineSlide" },
       "description": "Até 10 slides da vitrine principal (slide_1 a slide_10); leitura pública e escrita restrita à administradora."
+    },
+    "/agendamentos/{agendamentoId}": {
+      "schema": { "$ref": "#/entities/Agendamento" },
+      "description": "Pedidos e confirmações de agenda com dados pessoais da cliente; leitura e alteração restritas à administradora."
+    },
+    "/agenda_slots/{slotKey}": {
+      "schema": { "$ref": "#/entities/AgendaSlot" },
+      "description": "Ocupação pública sem dados pessoais (YYYY-MM-DD_HH-MM) para exibir horários disponíveis no calendário."
+    },
+    "/comunicados/{comunicadoId}": {
+      "schema": { "$ref": "#/entities/Comunicado" },
+      "description": "Avisos de Novidades da Semana e comunicados públicos disparados pela administradora."
     },
     "/admins/{adminId}": {
       "schema": { "$ref": "#/entities/AdminUser" },

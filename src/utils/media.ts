@@ -8,8 +8,10 @@ function renderDrawableToTargetDataUrl(
   initialQuality: number,
   targetMaxChars: number,
 ): string {
-  let width = rawWidth || maxDimension;
-  let height = rawHeight || maxDimension;
+  const safeRawWidth = Math.max(1, rawWidth || maxDimension);
+  const safeRawHeight = Math.max(1, rawHeight || maxDimension);
+  let width = safeRawWidth;
+  let height = safeRawHeight;
   if (width > maxDimension || height > maxDimension) {
     if (width > height) {
       height = Math.round((height * maxDimension) / width);
@@ -23,41 +25,59 @@ function renderDrawableToTargetDataUrl(
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, width);
   canvas.height = Math.max(1, height);
-  const ctx = canvas.getContext('2d');
-  if (!ctx) {
-    throw new Error('Navegador não suporta processamento de imagem.');
-  }
-  ctx.fillStyle = '#FFFFFF';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
-
-  let quality = initialQuality;
-  let dataUrl = canvas.toDataURL('image/jpeg', quality);
-
-  while (dataUrl.length > targetMaxChars && quality > 0.35) {
-    quality -= 0.08;
-    dataUrl = canvas.toDataURL('image/jpeg', quality);
-  }
-
-  if (dataUrl.length > targetMaxChars && Math.max(canvas.width, canvas.height) > 600) {
-    const scale = 600 / Math.max(canvas.width, canvas.height);
-    const smallCanvas = document.createElement('canvas');
-    smallCanvas.width = Math.max(1, Math.round(canvas.width * scale));
-    smallCanvas.height = Math.max(1, Math.round(canvas.height * scale));
-    const smallCtx = smallCanvas.getContext('2d');
-    if (smallCtx) {
-      smallCtx.fillStyle = '#FFFFFF';
-      smallCtx.fillRect(0, 0, smallCanvas.width, smallCanvas.height);
-      smallCtx.drawImage(canvas, 0, 0, smallCanvas.width, smallCanvas.height);
-      dataUrl = smallCanvas.toDataURL('image/jpeg', 0.62);
+  try {
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('Navegador não suporta processamento de imagem.');
     }
-  }
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
 
-  if (dataUrl.length > SCHEMA_LIMITS.MEDIA_SRC_MAX_CHARS) {
-    throw new Error('A imagem continuou muito grande após compressão. Tente outra foto.');
-  }
+    let quality = initialQuality;
+    let dataUrl = canvas.toDataURL('image/jpeg', quality);
 
-  return dataUrl;
+    while (dataUrl.length > targetMaxChars && quality > 0.36) {
+      quality = Math.max(0.36, quality - 0.1);
+      dataUrl = canvas.toDataURL('image/jpeg', quality);
+    }
+
+    const fallbackDims = [600, 480, 380, 300, 240];
+    for (const dim of fallbackDims) {
+      if (dataUrl.length <= targetMaxChars) break;
+      const curMax = Math.max(canvas.width, canvas.height);
+      if (curMax <= dim && quality <= 0.42) continue;
+      const nextMax = Math.min(curMax, dim);
+      const scale = nextMax / curMax;
+      const smallCanvas = document.createElement('canvas');
+      smallCanvas.width = Math.max(1, Math.round(canvas.width * scale));
+      smallCanvas.height = Math.max(1, Math.round(canvas.height * scale));
+      try {
+        const smallCtx = smallCanvas.getContext('2d');
+        if (smallCtx) {
+          smallCtx.fillStyle = '#FFFFFF';
+          smallCtx.fillRect(0, 0, smallCanvas.width, smallCanvas.height);
+          smallCtx.drawImage(canvas, 0, 0, smallCanvas.width, smallCanvas.height);
+          for (const q of [0.62, 0.5, 0.4]) {
+            dataUrl = smallCanvas.toDataURL('image/jpeg', q);
+            if (dataUrl.length <= targetMaxChars) break;
+          }
+        }
+      } finally {
+        smallCanvas.width = 0;
+        smallCanvas.height = 0;
+      }
+    }
+
+    if (dataUrl.length > SCHEMA_LIMITS.MEDIA_SRC_MAX_CHARS) {
+      throw new Error('A imagem continuou muito grande após compressão. Tente outra foto.');
+    }
+
+    return dataUrl;
+  } finally {
+    canvas.width = 0;
+    canvas.height = 0;
+  }
 }
 
 function withTimeout<T>(promise: Promise<T>, ms: number, timeoutMessage: string): Promise<T> {
@@ -301,11 +321,12 @@ async function transcodeVideoClip(
   video.setAttribute('playsinline', 'true');
   video.preload = 'auto';
   video.style.cssText =
-    'position:fixed;left:-9999px;top:-9999px;width:2px;height:2px;opacity:0.001;pointer-events:none;';
+    'position:fixed;right:0;bottom:0;width:2px;height:2px;opacity:0.01;pointer-events:none;z-index:-1;';
   document.body.appendChild(video);
   video.src = objectUrl;
 
   let stream: MediaStream | null = null;
+  const canvas = document.createElement('canvas');
 
   try {
     await new Promise<void>((resolve, reject) => {
@@ -350,7 +371,6 @@ async function transcodeVideoClip(
     const width = Math.max(2, Math.round(rawWidth * scale) & ~1);
     const height = Math.max(2, Math.round(rawHeight * scale) & ~1);
 
-    const canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
 
@@ -380,8 +400,8 @@ async function transcodeVideoClip(
 
     stream = captureFn.call(canvas, options.fps);
     const videoBitsPerSecond = Math.max(
-      90000,
-      Math.min(260000, Math.floor((options.targetBytes * 8) / Math.max(usedDurationSec, 2))),
+      85000,
+      Math.min(230000, Math.floor((options.targetBytes * 8) / Math.max(usedDurationSec, 2))),
     );
 
     const { recorder, mimeType } = createSafeMediaRecorder(stream, videoBitsPerSecond);
@@ -406,15 +426,33 @@ async function transcodeVideoClip(
         );
     });
 
-    if (video.currentTime > 0.05) {
-      video.currentTime = 0;
+    try {
+      if (video.currentTime > 0.05) {
+        video.currentTime = 0;
+      }
+    } catch {
+      // Ignore seek error on unseekable streams
     }
     ctx.fillStyle = '#000000';
     ctx.fillRect(0, 0, width, height);
     ctx.drawImage(video, 0, 0, width, height);
 
-    recorder.start(250);
-    await video.play();
+    try {
+      recorder.start(250);
+    } catch {
+      recorder.start();
+    }
+
+    try {
+      await video.play();
+    } catch {
+      if (recorder.state !== 'inactive') {
+        recorder.stop();
+      }
+      throw new Error(
+        'O navegador bloqueou a leitura automática deste vídeo. Tente enviar novamente ou cole o link do Reels, YouTube ou Google Drive abaixo.',
+      );
+    }
 
     const startTime = performance.now();
     const maxMs = usedDurationSec * 1000;
@@ -426,7 +464,11 @@ async function transcodeVideoClip(
       stopped = true;
       video.pause();
       if (recorder.state !== 'inactive') {
-        recorder.stop();
+        try {
+          recorder.stop();
+        } catch {
+          // Ignore stop race
+        }
       }
     };
 
@@ -485,6 +527,8 @@ async function transcodeVideoClip(
       usedDurationSec,
     };
   } finally {
+    canvas.width = 0;
+    canvas.height = 0;
     video.pause();
     video.removeAttribute('src');
     video.load();
@@ -500,8 +544,8 @@ export async function compressVideoToDataUrl(
   file: File,
   onProgress?: (percent: number) => void,
 ): Promise<VideoCompressionResult> {
-  // Fast path if the user already picked a tiny video under ~310 KB
-  if (file.size <= 310 * 1024) {
+  // Fast path if the user already picked a tiny video under ~320 KB (fits base64 <= 450KB)
+  if (file.size <= 320 * 1024) {
     onProgress?.(50);
     const directUrl = await blobToDataUrl(file);
     if (directUrl.length <= SCHEMA_LIMITS.MEDIA_SRC_MAX_CHARS) {
@@ -518,8 +562,8 @@ export async function compressVideoToDataUrl(
   onProgress?.(4);
   const firstPass = await transcodeVideoClip(file, {
     maxDimension: 320,
-    maxDurationSec: 15,
-    targetBytes: 285000,
+    maxDurationSec: 14,
+    targetBytes: 235000,
     fps: 12,
     onProgress,
   });
@@ -528,12 +572,12 @@ export async function compressVideoToDataUrl(
     return firstPass;
   }
 
-  // Fallback pass for dense footage so up to 11s stays comfortably under Firestore limits
+  // Fallback pass for dense footage so up to 10s stays comfortably under Firestore limits
   onProgress?.(5);
   const compactPass = await transcodeVideoClip(file, {
     maxDimension: 260,
-    maxDurationSec: 11,
-    targetBytes: 220000,
+    maxDurationSec: 10,
+    targetBytes: 185000,
     fps: 10,
     onProgress,
   });

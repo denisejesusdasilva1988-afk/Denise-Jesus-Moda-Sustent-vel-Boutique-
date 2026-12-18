@@ -141,10 +141,22 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
 
   const estimatedCapacityPct = useMemo(() => {
     if (media.length === 0) return 0;
-    const payloadStr = JSON.stringify({ title, size, price, desc, badgeText, media, parts });
+    const payloadStr = JSON.stringify({
+      title,
+      size,
+      price,
+      category,
+      desc,
+      badgeText,
+      sku,
+      brand,
+      buyCost,
+      media,
+      parts,
+    });
     const bytes = new Blob([payloadStr]).size;
-    return Math.min(100, Math.round((bytes / 920000) * 100));
-  }, [title, size, price, desc, badgeText, media, parts]);
+    return Math.min(100, Math.round((bytes / 780000) * 100));
+  }, [title, size, price, category, desc, badgeText, sku, brand, buyCost, media, parts]);
 
   if (!isOpen) return null;
 
@@ -242,12 +254,12 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
     const hasInlineVideo = media.some((m) => m.type === 'video' && m.src.startsWith('data:video/'));
     const projectedCount = Math.min(SCHEMA_LIMITS.MEDIA_MAX_ITEMS, media.length + files.length);
     const photoTargetChars = hasInlineVideo
-      ? 40000
+      ? 32000
       : projectedCount >= 11
-        ? 38000
+        ? 36000
         : projectedCount >= 6
-          ? 52000
-          : 72000;
+          ? 48000
+          : 68000;
     const partLabel = (part.name.trim() || 'Peça do conjunto').slice(0, SCHEMA_LIMITS.MEDIA_LABEL_MAX);
 
     setErrorMsg(null);
@@ -325,12 +337,12 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
     const hasInlineVideo = media.some((m) => m.type === 'video' && m.src.startsWith('data:video/'));
     const projectedCount = Math.min(SCHEMA_LIMITS.MEDIA_MAX_ITEMS, media.length + files.length);
     const photoTargetChars = hasInlineVideo
-      ? 40000
+      ? 32000
       : projectedCount >= 11
-        ? 38000
+        ? 36000
         : projectedCount >= 6
-          ? 52000
-          : 72000;
+          ? 48000
+          : 68000;
 
     setErrorMsg(null);
     setIsProcessingMedia(true);
@@ -380,6 +392,14 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
       return;
     }
 
+    if (media.some((m) => m.type === 'video' && m.src.startsWith('data:video/'))) {
+      inputEl.value = '';
+      setErrorMsg(
+        'Esta peça já tem 1 vídeo direto do celular. Para adicionar mais vídeos, cole o link do Reels, YouTube ou Google Drive abaixo.',
+      );
+      return;
+    }
+
     setErrorMsg(null);
     setVideoNote(null);
     setVideoProgress(2);
@@ -389,7 +409,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
       const shrunkExisting = await Promise.all(
         media.map(async (m) =>
           m.type === 'image' && m.src.startsWith('data:image/')
-            ? { ...m, src: await shrinkImageDataUrl(m.src, 720, 46000) }
+            ? { ...m, src: await shrinkImageDataUrl(m.src, 680, 34000) }
             : m,
         ),
       );
@@ -526,51 +546,82 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
         })
       : workingMedia.map((m) => ({ type: m.type, src: m.src }));
 
+    const safeSku = sku.trim().slice(0, SCHEMA_LIMITS.SKU_MAX);
+    const safeBrand = brand.trim().slice(0, SCHEMA_LIMITS.BRAND_MAX);
+    const safeBuyCost = buyCost.trim().slice(0, SCHEMA_LIMITS.BUY_COST_MAX);
+    const nextSold =
+      finalParts.length > 0 ? finalParts.every((p) => p.sold) : editingItem ? editingItem.sold : false;
+
     const measureBytes = (mediaList: MediaItem[]) =>
       new Blob([
         JSON.stringify({
           title: cleanTitle,
           size: cleanSize,
           price: cleanPrice,
+          category,
           desc: cleanDesc,
           badgeText: cleanBadge,
+          sku: safeSku,
+          brand: safeBrand,
+          buyCost: safeBuyCost,
+          sold: nextSold,
           media: mediaList,
           parts: finalParts,
         }),
       ]).size;
 
+    const MAX_SAFE_DOC_BYTES = 780000;
     let payloadSizeBytes = measureBytes(finalMedia);
-    if (payloadSizeBytes > 920000) {
+    if (payloadSizeBytes > MAX_SAFE_DOC_BYTES) {
+      const inlineImages = finalMedia.filter(
+        (m) => m.type === 'image' && m.src.startsWith('data:image/'),
+      );
+      const nonImages = finalMedia.filter(
+        (m) => !(m.type === 'image' && m.src.startsWith('data:image/')),
+      );
+      const nonImageBytes = measureBytes(nonImages);
+      const perImageTarget = Math.max(
+        18000,
+        Math.floor((MAX_SAFE_DOC_BYTES - 35000 - nonImageBytes) / Math.max(1, inlineImages.length)),
+      );
       finalMedia = await Promise.all(
         finalMedia.map(async (m) =>
           m.type === 'image' && m.src.startsWith('data:image/')
-            ? { ...m, src: await shrinkImageDataUrl(m.src, 680, 42000) }
+            ? { ...m, src: await shrinkImageDataUrl(m.src, 640, perImageTarget) }
             : m,
         ),
       );
       payloadSizeBytes = measureBytes(finalMedia);
     }
 
-    if (payloadSizeBytes > 920000) {
+    if (payloadSizeBytes > MAX_SAFE_DOC_BYTES) {
+      const inlineImages = finalMedia.filter(
+        (m) => m.type === 'image' && m.src.startsWith('data:image/'),
+      );
+      const nonImages = finalMedia.filter(
+        (m) => !(m.type === 'image' && m.src.startsWith('data:image/')),
+      );
+      const nonImageBytes = measureBytes(nonImages);
+      const tightTarget = Math.max(
+        12000,
+        Math.floor((MAX_SAFE_DOC_BYTES - 50000 - nonImageBytes) / Math.max(1, inlineImages.length)),
+      );
       finalMedia = await Promise.all(
         finalMedia.map(async (m) =>
           m.type === 'image' && m.src.startsWith('data:image/')
-            ? { ...m, src: await shrinkImageDataUrl(m.src, 580, 30000) }
+            ? { ...m, src: await shrinkImageDataUrl(m.src, 480, tightTarget) }
             : m,
         ),
       );
       payloadSizeBytes = measureBytes(finalMedia);
     }
 
-    if (payloadSizeBytes > 920000) {
+    if (payloadSizeBytes > 860000) {
       setErrorMsg(
         'As fotos e o vídeo juntos ultrapassaram o limite de tamanho deste anúncio. Remova 1 foto ou troque o vídeo por um link e tente novamente.',
       );
       return;
     }
-
-    const nextSold =
-      finalParts.length > 0 ? finalParts.every((p) => p.sold) : editingItem ? editingItem.sold : false;
 
     setErrorMsg(null);
     setShowConvertToSingleHint(false);
@@ -584,9 +635,9 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
         category,
         desc: cleanDesc,
         badgeText: cleanBadge,
-        sku: sku.trim().slice(0, SCHEMA_LIMITS.SKU_MAX),
-        brand: brand.trim().slice(0, SCHEMA_LIMITS.BRAND_MAX),
-        buyCost: buyCost.trim().slice(0, SCHEMA_LIMITS.BUY_COST_MAX),
+        sku: safeSku,
+        brand: safeBrand,
+        buyCost: safeBuyCost,
         media: finalMedia,
         parts: finalParts,
         sold: nextSold,

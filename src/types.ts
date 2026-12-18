@@ -8,9 +8,11 @@ export type PecaCategory =
   | 'kit-4-brinde'
   | 'vestidos'
   | 'blusas'
-  | 'destaques';
+  | 'destaques'
+  | 'lotes'
+  | 'fardos';
 
-export type FilterOption = 'todos' | PecaCategory | 'disponiveis';
+export type FilterOption = 'disponiveis' | 'perdidas' | PecaCategory;
 
 export interface MediaItem {
   type: 'image' | 'video';
@@ -71,8 +73,233 @@ export interface BagSelection {
   selectedPartIds?: string[];
 }
 
+export type PromoBannerTarget =
+  | 'disponiveis'
+  | 'kit-4-brinde'
+  | 'lotes'
+  | 'fardos'
+  | 'achadinhos'
+  | 'whatsapp';
+
+export interface PromoBannerConfig {
+  enabled: boolean;
+  badge: string;
+  title: string;
+  subtitle: string;
+  buttonText: string;
+  target: PromoBannerTarget;
+  imageUrl: string;
+}
+
+export interface StorefrontCategoryCardConfig {
+  title: string;
+  subtitle: string;
+  visible: boolean;
+}
+
+export interface StorefrontInfoSectionConfig {
+  eyebrow: string;
+  title: string;
+  card1Title: string;
+  card1Text: string;
+  card2Title: string;
+  card2Text: string;
+  card3Title: string;
+  card3Text: string;
+  card4Title: string;
+  card4Text: string;
+}
+
+export interface StorefrontFixedStoreConfig {
+  enabled: boolean;
+  eyebrow: string;
+  title: string;
+  addressLabel: string;
+  addressText: string;
+  hoursSummary: string;
+  commitmentHeadline: string;
+  commitmentPolicy: string;
+  slots: string[];
+}
+
+export type AgendamentoStatus = 'pending' | 'confirmed' | 'blocked' | 'cancelled' | 'no_show';
+
+export interface AgendaSlot {
+  id: string; // YYYY-MM-DD_HH-MM
+  date: string; // YYYY-MM-DD
+  time: string; // HH:MM
+  status: 'pending' | 'confirmed' | 'blocked';
+  updatedAt?: Timestamp | null;
+}
+
+export interface Agendamento {
+  id: string;
+  date: string;
+  time: string;
+  slotKey: string;
+  clientName: string;
+  whatsapp: string;
+  notes: string;
+  acceptedCommitment: boolean;
+  status: AgendamentoStatus;
+  adminNote?: string;
+  confirmedBy?: string;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export interface StorefrontCommunityConfig {
+  enabled: boolean;
+  eyebrow: string;
+  title: string;
+  whatsappGroupUrl: string;
+  whatsappGroupTitle: string;
+  whatsappGroupDesc: string;
+  facebookPageUrl: string;
+  facebookPageTitle: string;
+  facebookPageDesc: string;
+  pushTitle: string;
+  pushDesc: string;
+}
+
+export type ComunicadoTag = 'novidades' | 'comunicado' | 'promocao';
+
+export interface Comunicado {
+  id: string;
+  title: string;
+  body: string;
+  tag: ComunicadoTag;
+  targetHash: string;
+  createdBy: string;
+  createdAt?: Timestamp | null;
+}
+
+export interface StorefrontConfig {
+  brandName: string;
+  heroEyebrow: string;
+  heroLocation: string;
+  heroTitle: string;
+  heroSubtitle: string;
+  promoHighlightLeft: string;
+  promoHighlightRight: string;
+  achadinhosEyebrow: string;
+  achadinhosTitle: string;
+  vitrineEyebrow: string;
+  vitrineTitle: string;
+  promoBanner: PromoBannerConfig;
+  catModaSustentavel: StorefrontCategoryCardConfig;
+  catBoutique: StorefrontCategoryCardConfig;
+  catMadureira: StorefrontCategoryCardConfig;
+  catKit4: StorefrontCategoryCardConfig;
+  catLotes: StorefrontCategoryCardConfig;
+  catFardos: StorefrontCategoryCardConfig;
+  infoSection: StorefrontInfoSectionConfig;
+  fixedStore: StorefrontFixedStoreConfig;
+  community: StorefrontCommunityConfig;
+}
+
+export const DEFAULT_STOREFRONT_CONFIG: StorefrontConfig = {
+  brandName: 'Denise Jesus',
+  heroEyebrow: 'Garimpo & Brechó · Loja do 10',
+  heroLocation: 'Curadoria feminina no Rio de Janeiro',
+  heroTitle: 'Moda Sustentável & Boutique de Seminovos',
+  heroSubtitle:
+    'Peças selecionadas, higienizadas e cheias de estilo com preço justo. Garanta a sua pelo WhatsApp antes que acabe.',
+  promoHighlightLeft: 'Peças Únicas a partir de R$ 10,00',
+  promoHighlightRight: 'Kit 4 Peças = Leve 1 de Brinde',
+  achadinhosEyebrow: 'Curadoria Especial · Até 15 fotos por peça',
+  achadinhosTitle: 'Achadinhos Raros',
+  vitrineEyebrow: 'Chegou Agora · Somente Peças Disponíveis',
+  vitrineTitle: 'Novidades da Semana',
+  promoBanner: {
+    enabled: false,
+    badge: 'MEGA PROMOÇÃO',
+    title: 'Promoção Especial Denise Jesus Brechó',
+    subtitle: 'Garimpos exclusivos com valores promocionais por tempo limitado.',
+    buttonText: 'Aproveitar Promoção',
+    target: 'disponiveis',
+    imageUrl: '',
+  },
+  catModaSustentavel: {
+    title: 'Moda Sustentável',
+    subtitle: 'Peças higienizadas e garimpadas com carinho',
+    visible: true,
+  },
+  catBoutique: {
+    title: 'Boutique',
+    subtitle: 'Seminovos selecionados com caimento impecável',
+    visible: true,
+  },
+  catMadureira: {
+    title: 'Madureira',
+    subtitle: 'Retirada gratuita aos sábados no Vezzo',
+    visible: true,
+  },
+  catKit4: {
+    title: 'Kit 4 Peças + Brinde',
+    subtitle: 'Compre 4 peças e leve 1 peça de brinde',
+    visible: true,
+  },
+  catLotes: {
+    title: 'Lotes',
+    subtitle: 'Lotes fechados e preços especiais para revenda',
+    visible: true,
+  },
+  catFardos: {
+    title: 'Fardos',
+    subtitle: 'Fardos fechados para sacoleiras e atacado',
+    visible: true,
+  },
+  infoSection: {
+    eyebrow: 'Envio e Retirada',
+    title: 'Como Comprar, Retirar e Receber',
+    card1Title: 'Retirada em Madureira (Sábados)',
+    card1Text:
+      'Retirada gratuita aos sábados, das 10h às 13h, no estacionamento do Vezzo em Madureira (combinar antes pelo WhatsApp).',
+    card2Title: 'Entrega Local no Rio de Janeiro',
+    card2Text:
+      'Enviamos por Moto Entrega, Uber Flash ou 99 Entrega para todo o RJ (taxa consultada na hora pelo CEP).',
+    card3Title: 'Envio para Todo o Brasil',
+    card3Text:
+      'Despachamos com frete econômico via Super Frete (Correios / transportadoras) com código de rastreio.',
+    card4Title: 'Varejo, Kits, Lotes & Fardos',
+    card4Text:
+      'Compre peças avulsas, monte seu Kit 4 Peças + Brinde ou consulte condições especiais de lotes e fardos no atacado.',
+  },
+  fixedStore: {
+    enabled: true,
+    eyebrow: 'Loja Brechó · Endereço Fixo',
+    title: 'Atendimento Presencial com Hora Marcada',
+    addressLabel: 'Endereço Fixo da Loja',
+    addressText:
+      'Rua / Endereço fixo da loja — chame no WhatsApp para receber a localização completa após a Denise confirmar seu dia e horário.',
+    hoursSummary: 'Atendimento presencial mediante confirmação de dia e horário pela Denise',
+    commitmentHeadline: 'MARCAR COM RESPONSABILIDADE',
+    commitmentPolicy:
+      'Atendimento exclusivo para pessoas responsáveis que cumprem compromissos com a agenda da profissional e com o trabalho do negócio. Agende e compareça realmente para não haver bloqueio no atendimento. Confiança leva tempo para construir — falta de compromisso é desconsideração com nosso tempo, esforços, dedicação e trabalho e pode resultar no bloqueio definitivo de novos atendimentos.',
+    slots: ['09:00', '10:00', '11:00', '13:00', '14:00', '15:00', '16:00', '17:00'],
+  },
+  community: {
+    enabled: true,
+    eyebrow: 'Fique Sempre Atualizada · Em Primeira Mão',
+    title: 'Brechó D.J · Loja do 10 — Grupo VIP, Facebook & Avisos',
+    whatsappGroupUrl: 'https://chat.whatsapp.com/F9GMBRixPxt6SeBwav0kIl?s=cl&p=a&iam=2',
+    whatsappGroupTitle: 'Grupo do WhatsApp VIP',
+    whatsappGroupDesc:
+      'Postagens atualizadas em primeira mão para quem quer estar sempre atualizada nas novidades da semana e comunicados.',
+    facebookPageUrl: 'https://www.facebook.com/share/1CXQXEogdB/',
+    facebookPageTitle: 'Página no Facebook · Denise Jesus Brechó DJ',
+    facebookPageDesc:
+      'Página oficial de trabalho sempre atualizada com achadinhos, fotos e novidades da loja.',
+    pushTitle: 'Notificações Push · Brechó D.J / Loja do 10',
+    pushDesc:
+      'Ative os avisos no celular ou computador para receber notificações das Novidades da Semana e comunicados da Denise Jesus.',
+  },
+};
+
 export interface LojaConfig {
   logoUrl: string;
+  storefront?: StorefrontConfig;
   updatedBy: string;
   updatedAt?: Timestamp | null;
 }
@@ -181,6 +408,14 @@ export const SCHEMA_LIMITS = {
   PART_DESC_MAX: 300,
   PART_PRICE_MAX: 30,
   MEDIA_LABEL_MAX: 80,
+  AGENDAMENTO_NAME_MAX: 80,
+  AGENDAMENTO_WHATS_MAX: 25,
+  AGENDAMENTO_NOTES_MAX: 240,
+  AGENDAMENTO_ADMIN_NOTE_MAX: 240,
+  AGENDA_SLOTS_MAX: 16,
+  COMUNICADO_TITLE_MAX: 120,
+  COMUNICADO_BODY_MAX: 320,
+  COMUNICADO_HASH_MAX: 40,
   ALLOWED_CATEGORIES: [
     'achadinhos',
     'moda-sustentavel',
@@ -190,6 +425,8 @@ export const SCHEMA_LIMITS = {
     'vestidos',
     'blusas',
     'destaques',
+    'lotes',
+    'fardos',
   ] as const,
 };
 
@@ -221,6 +458,8 @@ export const CATEGORY_LABELS: Record<PecaCategory, string> = {
   vestidos: 'Vestidos & Macacões',
   blusas: 'Blusas & Conjuntos',
   destaques: 'Grife & Especiais',
+  lotes: 'Lotes',
+  fardos: 'Fardos',
 };
 
 export const FEATURED_CATEGORIES: {
@@ -229,9 +468,19 @@ export const FEATURED_CATEGORIES: {
   subtitle: string;
 }[] = [
   {
-    id: 'moda-sustentavel',
-    title: 'Moda Sustentável',
-    subtitle: 'Peças higienizadas e garimpadas com carinho',
+    id: 'lotes',
+    title: 'Lotes',
+    subtitle: 'Lotes fechados e preços especiais para revenda',
+  },
+  {
+    id: 'fardos',
+    title: 'Fardos',
+    subtitle: 'Fardos fechados para sacoleiras e atacado',
+  },
+  {
+    id: 'kit-4-brinde',
+    title: 'Kit 4 Peças + Brinde',
+    subtitle: 'Compre 4 peças e leve 1 peça de brinde',
   },
   {
     id: 'boutique',
@@ -239,13 +488,13 @@ export const FEATURED_CATEGORIES: {
     subtitle: 'Seminovos selecionados com caimento impecável',
   },
   {
+    id: 'moda-sustentavel',
+    title: 'Moda Sustentável',
+    subtitle: 'Peças higienizadas e garimpadas com carinho',
+  },
+  {
     id: 'madureira',
     title: 'Madureira',
     subtitle: 'Retirada gratuita aos sábados no Vezzo',
-  },
-  {
-    id: 'kit-4-brinde',
-    title: 'Kit 4 Peças + Brinde',
-    subtitle: 'Compre 4 peças e leve 1 peça de brinde',
   },
 ];

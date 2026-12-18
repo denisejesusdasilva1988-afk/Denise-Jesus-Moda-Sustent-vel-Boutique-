@@ -5,19 +5,22 @@ import {
   ChevronRight,
   Images,
   MessageCircle,
+  Pencil,
   RotateCcw,
   Sparkles,
   Trash2,
 } from 'lucide-react';
-import { SCHEMA_LIMITS, STORE_INFO, VitrineSlide } from '../types';
+import { SCHEMA_LIMITS, STORE_INFO, StorefrontConfig, VitrineSlide } from '../types';
 import { buildWhatsAppLink } from '../utils/media';
 
 interface HeroProps {
   logoUrl: string;
   availableCount: number;
   slides: VitrineSlide[];
+  storefront: StorefrontConfig;
   isAdminMode: boolean;
   onOpenVitrineManager: () => void;
+  onOpenStorefrontEditor: () => void;
   onToggleSlideSold: (slide: VitrineSlide) => void;
   onDeleteSlide: (slide: VitrineSlide) => void;
 }
@@ -26,8 +29,10 @@ export const Hero: React.FC<HeroProps> = ({
   logoUrl,
   availableCount,
   slides,
+  storefront,
   isAdminMode,
   onOpenVitrineManager,
+  onOpenStorefrontEditor,
   onToggleSlideSold,
   onDeleteSlide,
 }) => {
@@ -79,8 +84,12 @@ export const Hero: React.FC<HeroProps> = ({
     'Olá Denise! Vim pela vitrine do brechó e quero ver as peças disponíveis.',
   );
 
+  const highlightLeft = storefront.promoHighlightLeft.trim();
+  const highlightRight = storefront.promoHighlightRight.trim();
+  const hasHighlight = Boolean(highlightLeft || highlightRight);
+
   return (
-    <section id="topo" className="max-w-[1200px] mx-auto px-4 sm:px-6 pt-6 sm:pt-8 pb-6">
+    <section id="topo" className="max-w-[1200px] mx-auto px-4 sm:px-6 pt-5 sm:pt-7 pb-6">
       <div className="bg-[#FFFDF9] border border-[#E2D9C8] rounded-2xl overflow-hidden">
         <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
           {/* Editorial Copy & Brand Mark */}
@@ -91,7 +100,7 @@ export const Hero: React.FC<HeroProps> = ({
                   {!logoError ? (
                     <img
                       src={logoUrl}
-                      alt="Logomarca Denise Jesus Garimpo & Brechó"
+                      alt={`Logomarca ${storefront.brandName}`}
                       referrerPolicy="no-referrer"
                       onError={() => setLogoError(true)}
                       className="w-full h-full object-contain rounded-xl"
@@ -103,15 +112,16 @@ export const Hero: React.FC<HeroProps> = ({
                   )}
                 </div>
                 <div>
-                  <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#3B4A38]">
-                    Garimpo &amp; Brechó · Loja do 10
-                  </p>
+                  {storefront.heroEyebrow.trim() && (
+                    <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#3B4A38]">
+                      {storefront.heroEyebrow}
+                    </p>
+                  )}
                   <p className="text-sm text-[#666B62] mt-1">
-                    Curadoria feminina no Rio de Janeiro
+                    {storefront.heroLocation}
                     {availableCount > 0 && (
                       <>
-                        {' '}
-                        ·{' '}
+                        {storefront.heroLocation.trim() ? ' · ' : ''}
                         <span className="tabular-nums font-medium text-[#293527]">
                           {availableCount} disponíveis
                         </span>
@@ -122,23 +132,42 @@ export const Hero: React.FC<HeroProps> = ({
               </div>
 
               <h1 className="font-serif text-[clamp(2.1rem,3.6vw,3.35rem)] leading-[1.08] font-bold text-[#293527] text-balance mb-4">
-                Moda Sustentável &amp; Boutique de Seminovos
+                {storefront.heroTitle}
               </h1>
 
-              <p className="text-[15px] sm:text-base text-[#666B62] leading-relaxed max-w-xl">
-                Peças selecionadas, higienizadas e cheias de estilo com preço justo. Garanta a sua
-                pelo WhatsApp antes que acabe.
-              </p>
+              {storefront.heroSubtitle.trim() && (
+                <p className="text-[15px] sm:text-base text-[#666B62] leading-relaxed max-w-xl">
+                  {storefront.heroSubtitle}
+                </p>
+              )}
             </div>
 
             <div id="destaque-kit" className="space-y-5">
-              <div className="bg-[#FBF5F6] border border-[#F4D0D6] rounded-xl px-4 py-3 text-sm text-[#293527] flex flex-wrap items-center gap-x-3 gap-y-1">
-                <span className="font-bold text-[#3B4A38]">Peças Únicas a partir de R$ 10,00</span>
-                <span aria-hidden="true" className="text-[#C5A059]">
-                  ·
-                </span>
-                <span className="font-semibold">Kit 4 Peças = Leve 1 de Brinde</span>
-              </div>
+              {hasHighlight && (
+                <div className="bg-[#FBF5F6] border border-[#F4D0D6] rounded-xl px-4 py-3 text-sm text-[#293527] flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    {highlightLeft && (
+                      <span className="font-bold text-[#3B4A38]">{highlightLeft}</span>
+                    )}
+                    {highlightLeft && highlightRight && (
+                      <span aria-hidden="true" className="text-[#C5A059]">
+                        ·
+                      </span>
+                    )}
+                    {highlightRight && <span className="font-semibold">{highlightRight}</span>}
+                  </div>
+                  {isAdminMode && (
+                    <button
+                      type="button"
+                      onClick={onOpenStorefrontEditor}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-[#C5A059] text-[#3B4A38] text-[11px] font-semibold hover:bg-[#F7F3EB] cursor-pointer shrink-0"
+                    >
+                      <Pencil className="w-3 h-3" aria-hidden="true" />
+                      <span>Editar 4+1</span>
+                    </button>
+                  )}
+                </div>
+              )}
 
               <div className="flex flex-wrap items-center gap-3">
                 <a
@@ -157,6 +186,16 @@ export const Hero: React.FC<HeroProps> = ({
                   <MessageCircle className="w-4 h-4" aria-hidden="true" />
                   <span>Falar no WhatsApp</span>
                 </a>
+                {isAdminMode && (
+                  <button
+                    type="button"
+                    onClick={onOpenStorefrontEditor}
+                    className="inline-flex items-center justify-center gap-1.5 px-4 py-3 rounded-xl border border-[#C5A059] bg-[#F7F3EB] text-[#293527] text-xs font-semibold hover:bg-[#EAE2D3] transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Editar Textos da Capa</span>
+                  </button>
+                )}
               </div>
             </div>
           </div>

@@ -50,9 +50,11 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
   const [buyMode, setBuyMode] = useState<'full' | 'parts'>('full');
   const [selectedPartIds, setSelectedPartIds] = useState<string[]>([]);
   const [isSharingPhoto, setIsSharingPhoto] = useState(false);
+  const [imgBroken, setImgBroken] = useState<Record<number, boolean>>({});
 
   useEffect(() => {
     setIdx(0);
+    setImgBroken({});
     if (!item) return;
     const availability = getPecaAvailability(item);
     if (availability.isSet) {
@@ -202,13 +204,19 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
         <div className="md:col-span-6 bg-[#EAE2D3] relative aspect-[3/4] md:aspect-auto md:min-h-[420px]">
           {current.type === 'video' ? (
             <MediaVideo src={current.src} title={item.title} variant="detail" />
-          ) : (
+          ) : !imgBroken[safeIdx] ? (
             <img
               src={current.src}
               alt={item.title}
               referrerPolicy="no-referrer"
+              onError={() => setImgBroken((prev) => ({ ...prev, [safeIdx]: true }))}
               className="w-full h-full object-cover"
             />
+          ) : (
+            <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center bg-[#EAE2D3] text-[#3B4A38]">
+              <ShoppingBag className="w-10 h-10 mb-2 opacity-50" aria-hidden="true" />
+              <span className="font-serif text-lg font-semibold">{item.title}</span>
+            </div>
           )}
 
           {item.badgeText && item.badgeText.trim().length > 0 && (

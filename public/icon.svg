@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="96" fill="#3B4A38" />
+  <rect x="34" y="34" width="444" height="444" rx="72" fill="none" stroke="#C5A059" stroke-width="10" />
+  <text
+    x="256"
+    y="272"
+    text-anchor="middle"
+    dominant-baseline="central"
+    fill="#F7F3EB"
+    font-family="Georgia, 'Times New Roman', serif"
+    font-weight="700"
+    font-size="210"
+    letter-spacing="-6"
+  >DJ</text>
+  <text
+    x="256"
+    y="398"
+    text-anchor="middle"
+    fill="#C5A059"
+    font-family="sans-serif"
+    font-weight="700"
+    font-size="34"
+    letter-spacing="4"
+  >LOJA DO 10</text>
+</svg>

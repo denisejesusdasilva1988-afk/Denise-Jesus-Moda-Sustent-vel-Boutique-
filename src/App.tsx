@@ -14,21 +14,29 @@ import {
   Timestamp,
   updateDoc,
   where,
+  writeBatch,
 } from 'firebase/firestore';
 import {
   ArrowDownUp,
+  BellRing,
+  Calendar,
   ImagePlus,
   Images,
   Link2,
   LogOut,
+  Megaphone,
   MessageCircle,
+  Package,
+  Pencil,
   Plus,
   RefreshCw,
   Search,
   Sparkles,
   X,
 } from 'lucide-react';
+import { AgendaAdminModal } from './components/AgendaAdminModal';
 import { BagDrawer, ResolvedBagItem } from './components/BagDrawer';
+import { CommunityPushSection } from './components/CommunityPushSection';
 import { ConfirmModal } from './components/ConfirmModal';
 import { FeaturedCategories } from './components/FeaturedCategories';
 import { Hero } from './components/Hero';
@@ -38,6 +46,16 @@ import { PdvIntegrationModal } from './components/PdvIntegrationModal';
 import { PecaFormModal } from './components/PecaFormModal';
 import { ProductCard } from './components/ProductCard';
 import { ProductDetailModal } from './components/ProductDetailModal';
+import { PromoBanner } from './components/PromoBanner';
+import { PushComunicadoModal } from './components/PushComunicadoModal';
+import {
+  StorefrontEditorModal,
+  StorefrontEditorTab,
+} from './components/StorefrontEditorModal';
+import {
+  buildSlotKey,
+  StoreScheduleSection,
+} from './components/StoreScheduleSection';
 import { VitrineManagerModal } from './components/VitrineManagerModal';
 import {
   auth,
@@ -49,8 +67,14 @@ import {
   OperationType,
 } from './firebase';
 import {
+  Agendamento,
+  AgendamentoStatus,
+  AgendaSlot,
   BagSelection,
+  Comunicado,
+  ComunicadoTag,
   DEFAULT_PDV_CONFIG,
+  DEFAULT_STOREFRONT_CONFIG,
   DEFAULT_VITRINE_SLIDES,
   FilterOption,
   MediaItem,
@@ -58,8 +82,11 @@ import {
   Peca,
   PecaCategory,
   PecaPart,
+  PromoBannerTarget,
   SCHEMA_LIMITS,
   STORE_INFO,
+  StorefrontCategoryCardConfig,
+  StorefrontConfig,
   VITRINE_SLOT_IDS,
   VitrineSlide,
   VitrineSlotId,
@@ -69,6 +96,7 @@ import {
   compressImageToDataUrl,
   formatSaveErrorMessage,
   getPecaAvailability,
+  shrinkImageDataUrl,
   sumPartsPrice,
 } from './utils/media';
 import {
@@ -77,6 +105,15 @@ import {
   PdvWebhookEvent,
   sendPdvWebhook,
 } from './utils/pdvSync';
+import {
+  getLastSeenComunicadoId,
+  getNotificationPermission,
+  isPushOptedIn,
+  registerBrechoServiceWorker,
+  requestPushPermissionAndSubscribe,
+  setLastSeenComunicadoId,
+  triggerStoreNotification,
+} from './utils/pushNotifications';
 import {
   CachedPeca,
   CachedVitrineSlides,
@@ -91,17 +128,322 @@ import {
   writeCacheEntry,
 } from './utils/storeCache';
 
+const sliceUtf8Bytes = (value: string, maxBytes: number): string => {
+  if (!value) return '';
+  if (typeof TextEncoder === 'undefined') return value.slice(0, maxBytes);
+  const encoder = new TextEncoder();
+  if (encoder.encode(value).length <= maxBytes) return value;
+  let out = '';
+  let usedBytes = 0;
+  for (const ch of value) {
+    const chBytes = encoder.encode(ch).length;
+    if (usedBytes + chBytes > maxBytes) break;
+    out += ch;
+    usedBytes += chBytes;
+  }
+  return out.trim();
+};
+
+const VALID_BANNER_TARGETS: PromoBannerTarget[] = [
+  'disponiveis',
+  'kit-4-brinde',
+  'lotes',
+  'fardos',
+  'achadinhos',
+  'whatsapp',
+];
+
+function mergeCategoryCard(
+  raw: unknown,
+  fallback: StorefrontCategoryCardConfig,
+): StorefrontCategoryCardConfig {
+  const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  return {
+    title: typeof obj.title === 'string' ? obj.title : fallback.title,
+    subtitle: typeof obj.subtitle === 'string' ? obj.subtitle : fallback.subtitle,
+    visible: typeof obj.visible === 'boolean' ? obj.visible : fallback.visible,
+  };
+}
+
+function mergeStorefrontWithDefaults(raw: unknown): StorefrontConfig {
+  const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const d = DEFAULT_STOREFRONT_CONFIG;
+  const rawBanner =
+    obj.promoBanner && typeof obj.promoBanner === 'object'
+      ? (obj.promoBanner as Record<string, unknown>)
+      : {};
+  const rawInfo =
+    obj.infoSection && typeof obj.infoSection === 'object'
+      ? (obj.infoSection as Record<string, unknown>)
+      : {};
+
+  const rawTargetStr = typeof rawBanner.target === 'string' ? rawBanner.target : '';
+  const mappedTarget = (rawTargetStr === 'todos' ? 'disponiveis' : rawTargetStr) as PromoBannerTarget;
+  const resolvedTarget: PromoBannerTarget = VALID_BANNER_TARGETS.includes(mappedTarget)
+    ? mappedTarget
+    : d.promoBanner.target;
+
+  const rawFixed =
+    obj.fixedStore && typeof obj.fixedStore === 'object'
+      ? (obj.fixedStore as Record<string, unknown>)
+      : {};
+  const rawCommunity =
+    obj.community && typeof obj.community === 'object'
+      ? (obj.community as Record<string, unknown>)
+      : {};
+
+  const normalizeSlots = (rawSlots: unknown): string[] => {
+    if (!Array.isArray(rawSlots)) return [...d.fixedStore.slots];
+    const valid = rawSlots
+      .filter((s): s is string => typeof s === 'string')
+      .map((s) => s.trim())
+      .filter((s) => /^[0-9]{2}:[0-9]{2}$/.test(s));
+    const unique = Array.from(new Set(valid)).slice(0, SCHEMA_LIMITS.AGENDA_SLOTS_MAX);
+    return unique.length > 0 ? unique : [...d.fixedStore.slots];
+  };
+
+  return {
+    brandName:
+      typeof obj.brandName === 'string' && obj.brandName.trim() ? obj.brandName : d.brandName,
+    heroEyebrow: typeof obj.heroEyebrow === 'string' ? obj.heroEyebrow : d.heroEyebrow,
+    heroLocation: typeof obj.heroLocation === 'string' ? obj.heroLocation : d.heroLocation,
+    heroTitle:
+      typeof obj.heroTitle === 'string' && obj.heroTitle.trim() ? obj.heroTitle : d.heroTitle,
+    heroSubtitle: typeof obj.heroSubtitle === 'string' ? obj.heroSubtitle : d.heroSubtitle,
+    promoHighlightLeft:
+      typeof obj.promoHighlightLeft === 'string'
+        ? obj.promoHighlightLeft
+        : d.promoHighlightLeft,
+    promoHighlightRight:
+      typeof obj.promoHighlightRight === 'string'
+        ? obj.promoHighlightRight
+        : d.promoHighlightRight,
+    achadinhosEyebrow:
+      typeof obj.achadinhosEyebrow === 'string' ? obj.achadinhosEyebrow : d.achadinhosEyebrow,
+    achadinhosTitle:
+      typeof obj.achadinhosTitle === 'string' ? obj.achadinhosTitle : d.achadinhosTitle,
+    vitrineEyebrow:
+      typeof obj.vitrineEyebrow === 'string' ? obj.vitrineEyebrow : d.vitrineEyebrow,
+    vitrineTitle:
+      typeof obj.vitrineTitle === 'string' ? obj.vitrineTitle : d.vitrineTitle,
+    promoBanner: {
+      enabled:
+        typeof rawBanner.enabled === 'boolean' ? rawBanner.enabled : d.promoBanner.enabled,
+      badge: typeof rawBanner.badge === 'string' ? rawBanner.badge : d.promoBanner.badge,
+      title: typeof rawBanner.title === 'string' ? rawBanner.title : d.promoBanner.title,
+      subtitle:
+        typeof rawBanner.subtitle === 'string' ? rawBanner.subtitle : d.promoBanner.subtitle,
+      buttonText:
+        typeof rawBanner.buttonText === 'string'
+          ? rawBanner.buttonText
+          : d.promoBanner.buttonText,
+      target: resolvedTarget,
+      imageUrl:
+        typeof rawBanner.imageUrl === 'string' ? rawBanner.imageUrl : d.promoBanner.imageUrl,
+    },
+    catModaSustentavel: mergeCategoryCard(obj.catModaSustentavel, d.catModaSustentavel),
+    catBoutique: mergeCategoryCard(obj.catBoutique, d.catBoutique),
+    catMadureira: mergeCategoryCard(obj.catMadureira, d.catMadureira),
+    catKit4: mergeCategoryCard(obj.catKit4, d.catKit4),
+    catLotes: mergeCategoryCard(obj.catLotes, d.catLotes),
+    catFardos: mergeCategoryCard(obj.catFardos, d.catFardos),
+    infoSection: {
+      eyebrow: typeof rawInfo.eyebrow === 'string' ? rawInfo.eyebrow : d.infoSection.eyebrow,
+      title: typeof rawInfo.title === 'string' ? rawInfo.title : d.infoSection.title,
+      card1Title:
+        typeof rawInfo.card1Title === 'string' ? rawInfo.card1Title : d.infoSection.card1Title,
+      card1Text:
+        typeof rawInfo.card1Text === 'string' ? rawInfo.card1Text : d.infoSection.card1Text,
+      card2Title:
+        typeof rawInfo.card2Title === 'string' ? rawInfo.card2Title : d.infoSection.card2Title,
+      card2Text:
+        typeof rawInfo.card2Text === 'string' ? rawInfo.card2Text : d.infoSection.card2Text,
+      card3Title:
+        typeof rawInfo.card3Title === 'string' ? rawInfo.card3Title : d.infoSection.card3Title,
+      card3Text:
+        typeof rawInfo.card3Text === 'string' ? rawInfo.card3Text : d.infoSection.card3Text,
+      card4Title:
+        typeof rawInfo.card4Title === 'string' ? rawInfo.card4Title : d.infoSection.card4Title,
+      card4Text:
+        typeof rawInfo.card4Text === 'string' ? rawInfo.card4Text : d.infoSection.card4Text,
+    },
+    fixedStore: {
+      enabled: typeof rawFixed.enabled === 'boolean' ? rawFixed.enabled : d.fixedStore.enabled,
+      eyebrow: typeof rawFixed.eyebrow === 'string' ? rawFixed.eyebrow : d.fixedStore.eyebrow,
+      title: typeof rawFixed.title === 'string' ? rawFixed.title : d.fixedStore.title,
+      addressLabel:
+        typeof rawFixed.addressLabel === 'string'
+          ? rawFixed.addressLabel
+          : d.fixedStore.addressLabel,
+      addressText:
+        typeof rawFixed.addressText === 'string'
+          ? rawFixed.addressText
+          : d.fixedStore.addressText,
+      hoursSummary:
+        typeof rawFixed.hoursSummary === 'string'
+          ? rawFixed.hoursSummary
+          : d.fixedStore.hoursSummary,
+      commitmentHeadline:
+        typeof rawFixed.commitmentHeadline === 'string'
+          ? rawFixed.commitmentHeadline
+          : d.fixedStore.commitmentHeadline,
+      commitmentPolicy:
+        typeof rawFixed.commitmentPolicy === 'string'
+          ? rawFixed.commitmentPolicy
+          : d.fixedStore.commitmentPolicy,
+      slots: normalizeSlots(rawFixed.slots),
+    },
+    community: {
+      enabled:
+        typeof rawCommunity.enabled === 'boolean' ? rawCommunity.enabled : d.community.enabled,
+      eyebrow:
+        typeof rawCommunity.eyebrow === 'string' ? rawCommunity.eyebrow : d.community.eyebrow,
+      title: typeof rawCommunity.title === 'string' ? rawCommunity.title : d.community.title,
+      whatsappGroupUrl:
+        typeof rawCommunity.whatsappGroupUrl === 'string'
+          ? rawCommunity.whatsappGroupUrl
+          : d.community.whatsappGroupUrl,
+      whatsappGroupTitle:
+        typeof rawCommunity.whatsappGroupTitle === 'string'
+          ? rawCommunity.whatsappGroupTitle
+          : d.community.whatsappGroupTitle,
+      whatsappGroupDesc:
+        typeof rawCommunity.whatsappGroupDesc === 'string'
+          ? rawCommunity.whatsappGroupDesc
+          : d.community.whatsappGroupDesc,
+      facebookPageUrl:
+        typeof rawCommunity.facebookPageUrl === 'string'
+          ? rawCommunity.facebookPageUrl
+          : d.community.facebookPageUrl,
+      facebookPageTitle:
+        typeof rawCommunity.facebookPageTitle === 'string'
+          ? rawCommunity.facebookPageTitle
+          : d.community.facebookPageTitle,
+      facebookPageDesc:
+        typeof rawCommunity.facebookPageDesc === 'string'
+          ? rawCommunity.facebookPageDesc
+          : d.community.facebookPageDesc,
+      pushTitle:
+        typeof rawCommunity.pushTitle === 'string'
+          ? rawCommunity.pushTitle
+          : d.community.pushTitle,
+      pushDesc:
+        typeof rawCommunity.pushDesc === 'string' ? rawCommunity.pushDesc : d.community.pushDesc,
+    },
+  };
+}
+
+function sanitizeHttpsUrl(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (!trimmed.startsWith('https://')) return '';
+  return sliceUtf8Bytes(trimmed, 300);
+}
+
+function sanitizeStorefrontForSave(draft: StorefrontConfig): StorefrontConfig {
+  const merged = mergeStorefrontWithDefaults(draft);
+  const sanitizeCard = (c: StorefrontCategoryCardConfig): StorefrontCategoryCardConfig => ({
+    title: sliceUtf8Bytes(c.title.trim(), 60),
+    subtitle: sliceUtf8Bytes(c.subtitle.trim(), 160),
+    visible: Boolean(c.visible),
+  });
+
+  const cleanImageUrl =
+    typeof merged.promoBanner.imageUrl === 'string' &&
+    merged.promoBanner.imageUrl.trim().length <= SCHEMA_LIMITS.MEDIA_SRC_MAX_CHARS
+      ? merged.promoBanner.imageUrl.trim()
+      : '';
+
+  const validSlots = (merged.fixedStore.slots || [])
+    .filter((s) => /^[0-9]{2}:[0-9]{2}$/.test(s))
+    .slice(0, SCHEMA_LIMITS.AGENDA_SLOTS_MAX);
+
+  return {
+    brandName:
+      sliceUtf8Bytes(merged.brandName.trim() || DEFAULT_STOREFRONT_CONFIG.brandName, 60) ||
+      DEFAULT_STOREFRONT_CONFIG.brandName,
+    heroEyebrow: sliceUtf8Bytes(merged.heroEyebrow.trim(), 100),
+    heroLocation: sliceUtf8Bytes(merged.heroLocation.trim(), 100),
+    heroTitle:
+      sliceUtf8Bytes(merged.heroTitle.trim() || DEFAULT_STOREFRONT_CONFIG.heroTitle, 160) ||
+      DEFAULT_STOREFRONT_CONFIG.heroTitle,
+    heroSubtitle: sliceUtf8Bytes(merged.heroSubtitle.trim(), 400),
+    promoHighlightLeft: sliceUtf8Bytes(merged.promoHighlightLeft.trim(), 100),
+    promoHighlightRight: sliceUtf8Bytes(merged.promoHighlightRight.trim(), 100),
+    achadinhosEyebrow: sliceUtf8Bytes(merged.achadinhosEyebrow.trim(), 100),
+    achadinhosTitle: sliceUtf8Bytes(merged.achadinhosTitle.trim(), 100),
+    vitrineEyebrow: sliceUtf8Bytes(merged.vitrineEyebrow.trim(), 100),
+    vitrineTitle: sliceUtf8Bytes(merged.vitrineTitle.trim(), 100),
+    promoBanner: {
+      enabled: Boolean(merged.promoBanner.enabled),
+      badge: sliceUtf8Bytes(merged.promoBanner.badge.trim(), 50),
+      title: sliceUtf8Bytes(merged.promoBanner.title.trim(), 140),
+      subtitle: sliceUtf8Bytes(merged.promoBanner.subtitle.trim(), 350),
+      buttonText: sliceUtf8Bytes(merged.promoBanner.buttonText.trim(), 50),
+      target: VALID_BANNER_TARGETS.includes(merged.promoBanner.target)
+        ? merged.promoBanner.target
+        : 'disponiveis',
+      imageUrl: cleanImageUrl,
+    },
+    catModaSustentavel: sanitizeCard(merged.catModaSustentavel),
+    catBoutique: sanitizeCard(merged.catBoutique),
+    catMadureira: sanitizeCard(merged.catMadureira),
+    catKit4: sanitizeCard(merged.catKit4),
+    catLotes: sanitizeCard(merged.catLotes),
+    catFardos: sanitizeCard(merged.catFardos),
+    infoSection: {
+      eyebrow: sliceUtf8Bytes(merged.infoSection.eyebrow.trim(), 80),
+      title: sliceUtf8Bytes(merged.infoSection.title.trim(), 120),
+      card1Title: sliceUtf8Bytes(merged.infoSection.card1Title.trim(), 80),
+      card1Text: sliceUtf8Bytes(merged.infoSection.card1Text.trim(), 300),
+      card2Title: sliceUtf8Bytes(merged.infoSection.card2Title.trim(), 80),
+      card2Text: sliceUtf8Bytes(merged.infoSection.card2Text.trim(), 300),
+      card3Title: sliceUtf8Bytes(merged.infoSection.card3Title.trim(), 80),
+      card3Text: sliceUtf8Bytes(merged.infoSection.card3Text.trim(), 300),
+      card4Title: sliceUtf8Bytes(merged.infoSection.card4Title.trim(), 80),
+      card4Text: sliceUtf8Bytes(merged.infoSection.card4Text.trim(), 300),
+    },
+    fixedStore: {
+      enabled: Boolean(merged.fixedStore.enabled),
+      eyebrow: sliceUtf8Bytes(merged.fixedStore.eyebrow.trim(), 100),
+      title: sliceUtf8Bytes(merged.fixedStore.title.trim(), 140),
+      addressLabel: sliceUtf8Bytes(merged.fixedStore.addressLabel.trim(), 100),
+      addressText: sliceUtf8Bytes(merged.fixedStore.addressText.trim(), 300),
+      hoursSummary: sliceUtf8Bytes(merged.fixedStore.hoursSummary.trim(), 160),
+      commitmentHeadline: sliceUtf8Bytes(merged.fixedStore.commitmentHeadline.trim(), 100),
+      commitmentPolicy: sliceUtf8Bytes(merged.fixedStore.commitmentPolicy.trim(), 800),
+      slots:
+        validSlots.length > 0 ? validSlots : [...DEFAULT_STOREFRONT_CONFIG.fixedStore.slots],
+    },
+    community: {
+      enabled: Boolean(merged.community.enabled),
+      eyebrow: sliceUtf8Bytes(merged.community.eyebrow.trim(), 100),
+      title: sliceUtf8Bytes(merged.community.title.trim(), 140),
+      whatsappGroupUrl: sanitizeHttpsUrl(merged.community.whatsappGroupUrl),
+      whatsappGroupTitle: sliceUtf8Bytes(merged.community.whatsappGroupTitle.trim(), 100),
+      whatsappGroupDesc: sliceUtf8Bytes(merged.community.whatsappGroupDesc.trim(), 300),
+      facebookPageUrl: sanitizeHttpsUrl(merged.community.facebookPageUrl),
+      facebookPageTitle: sliceUtf8Bytes(merged.community.facebookPageTitle.trim(), 100),
+      facebookPageDesc: sliceUtf8Bytes(merged.community.facebookPageDesc.trim(), 300),
+      pushTitle: sliceUtf8Bytes(merged.community.pushTitle.trim(), 100),
+      pushDesc: sliceUtf8Bytes(merged.community.pushDesc.trim(), 300),
+    },
+  };
+}
+
 const FILTER_TABS: { id: FilterOption; label: string }[] = [
-  { id: 'todos', label: 'Todas as Peças' },
+  { id: 'disponiveis', label: 'Novidades da Semana' },
   { id: 'achadinhos', label: 'Achadinhos Raros' },
-  { id: 'moda-sustentavel', label: 'Moda Sustentável' },
-  { id: 'boutique', label: 'Boutique' },
-  { id: 'madureira', label: 'Madureira' },
+  { id: 'lotes', label: 'Lotes' },
+  { id: 'fardos', label: 'Fardos' },
+  { id: 'perdidas', label: 'Peças que você perdeu!' },
   { id: 'kit-4-brinde', label: 'Kit 4 Peças + Brinde' },
+  { id: 'boutique', label: 'Boutique' },
+  { id: 'moda-sustentavel', label: 'Moda Sustentável' },
+  { id: 'madureira', label: 'Madureira' },
   { id: 'vestidos', label: 'Vestidos & Macacões' },
   { id: 'blusas', label: 'Blusas & Conjuntos' },
   { id: 'destaques', label: 'Grife & Especiais' },
-  { id: 'disponiveis', label: 'Só Disponíveis' },
 ];
 
 export default function App() {
@@ -113,10 +455,13 @@ export default function App() {
   const [items, setItems] = useState<Peca[]>([]);
   const [isLoadingCatalog, setIsLoadingCatalog] = useState(true);
   const [logoUrl, setLogoUrl] = useState<string>(STORE_INFO.defaultLogo);
+  const [storefront, setStorefront] = useState<StorefrontConfig>(DEFAULT_STOREFRONT_CONFIG);
+  const [isStorefrontEditorOpen, setIsStorefrontEditorOpen] = useState(false);
+  const [storefrontEditorTab, setStorefrontEditorTab] = useState<StorefrontEditorTab>('banner');
   const [cloudSlides, setCloudSlides] = useState<Record<string, VitrineSlide>>({});
   const [isVitrineManagerOpen, setIsVitrineManagerOpen] = useState(false);
 
-  const [activeFilter, setActiveFilter] = useState<FilterOption>('todos');
+  const [activeFilter, setActiveFilter] = useState<FilterOption>('disponiveis');
   const [searchQuery, setSearchQuery] = useState('');
 
   const [bagSelections, setBagSelections] = useState<BagSelection[]>([]);
@@ -149,6 +494,18 @@ export default function App() {
     total: number;
   } | null>(null);
   const [pdvLastSummary, setPdvLastSummary] = useState<string | null>(null);
+
+  const [agendaSlots, setAgendaSlots] = useState<Record<string, AgendaSlot>>({});
+  const [agendamentos, setAgendamentos] = useState<Agendamento[]>([]);
+  const [isAgendaModalOpen, setIsAgendaModalOpen] = useState(false);
+  const [isLoadingAgendamentos, setIsLoadingAgendamentos] = useState(false);
+
+  const [comunicados, setComunicados] = useState<Comunicado[]>([]);
+  const [isPushComposerOpen, setIsPushComposerOpen] = useState(false);
+  const [pushPermission, setPushPermission] = useState<NotificationPermission | 'unsupported'>(() =>
+    getNotificationPermission(),
+  );
+  const [isPushActive, setIsPushActive] = useState<boolean>(() => isPushOptedIn());
 
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null,
@@ -311,12 +668,26 @@ export default function App() {
   }, []);
 
   const loadConfig = useCallback(async (forceRefresh = false) => {
-    const cached = await readCacheEntry<string>('logo');
-    if (cached?.value) {
-      setLogoUrl(cached.value);
-      if (!forceRefresh && Date.now() - cached.updatedAt < LOGO_CACHE_TTL_MS) {
-        return;
-      }
+    const [cachedLogo, cachedStorefront] = await Promise.all([
+      readCacheEntry<string>('logo'),
+      readCacheEntry<StorefrontConfig>('storefront'),
+    ]);
+
+    if (cachedLogo?.value) {
+      setLogoUrl(cachedLogo.value);
+    }
+    if (cachedStorefront?.value) {
+      setStorefront(mergeStorefrontWithDefaults(cachedStorefront.value));
+    }
+
+    if (
+      !forceRefresh &&
+      cachedLogo?.value &&
+      cachedStorefront?.value &&
+      Date.now() - cachedLogo.updatedAt < LOGO_CACHE_TTL_MS &&
+      Date.now() - cachedStorefront.updatedAt < LOGO_CACHE_TTL_MS
+    ) {
+      return;
     }
 
     try {
@@ -326,8 +697,13 @@ export default function App() {
         typeof data?.logoUrl === 'string' && data.logoUrl.length > 0
           ? data.logoUrl
           : STORE_INFO.defaultLogo;
+      const resolvedStorefront = mergeStorefrontWithDefaults(data?.storefront);
       setLogoUrl(resolvedLogo);
-      await writeCacheEntry('logo', resolvedLogo);
+      setStorefront(resolvedStorefront);
+      await Promise.all([
+        writeCacheEntry('logo', resolvedLogo),
+        writeCacheEntry('storefront', resolvedStorefront),
+      ]);
     } catch (error) {
       if (isFirestoreQuotaError(error)) {
         setQuotaExceeded(true);
@@ -386,12 +762,139 @@ export default function App() {
     }
   }, []);
 
-  // Load catalog, store logo, and showcase slides with IndexedDB TTL caching
+  const loadAgendaSlots = useCallback(async () => {
+    try {
+      const q = query(
+        collection(db, 'agenda_slots'),
+        where('status', 'in', ['pending', 'confirmed', 'blocked']),
+        limit(120),
+      );
+      const snapshot = await getDocs(q);
+      const mapped: Record<string, AgendaSlot> = {};
+      snapshot.docs.forEach((d) => {
+        mapped[d.id] = {
+          id: d.id,
+          ...(d.data() as Omit<AgendaSlot, 'id'>),
+        };
+      });
+      setAgendaSlots(mapped);
+    } catch (error) {
+      if (isFirestoreQuotaError(error)) {
+        setQuotaExceeded(true);
+      }
+    }
+  }, []);
+
+  const loadAgendamentos = useCallback(async () => {
+    if (!auth.currentUser || !isAdmin) return;
+    setIsLoadingAgendamentos(true);
+    try {
+      const q = query(collection(db, 'agendamentos'), limit(120));
+      const snapshot = await getDocs(q);
+      const list = snapshot.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<Agendamento, 'id'>),
+      }));
+      setAgendamentos(list);
+    } catch (error) {
+      if (isFirestoreQuotaError(error)) {
+        setQuotaExceeded(true);
+      } else if (isFirestorePermissionError(error)) {
+        try {
+          handleFirestoreError(error, OperationType.LIST, 'agendamentos');
+        } catch (wrapped) {
+          showToast('error', formatSaveErrorMessage(wrapped));
+        }
+      }
+    } finally {
+      setIsLoadingAgendamentos(false);
+    }
+  }, [isAdmin]);
+
+  const loadComunicados = useCallback(async () => {
+    try {
+      const q = query(
+        collection(db, 'comunicados'),
+        where('tag', 'in', ['novidades', 'comunicado', 'promocao']),
+        limit(10),
+      );
+      const snapshot = await getDocs(q);
+      const list = snapshot.docs
+        .map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<Comunicado, 'id'>),
+        }))
+        .sort((a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0));
+      setComunicados(list);
+
+      const newest = list[0];
+      if (newest) {
+        const lastSeen = getLastSeenComunicadoId();
+        if (newest.id !== lastSeen) {
+          setLastSeenComunicadoId(newest.id);
+          if (isPushOptedIn()) {
+            void triggerStoreNotification(newest.title, newest.body, newest.targetHash);
+          }
+        }
+      }
+    } catch (error) {
+      if (isFirestoreQuotaError(error)) {
+        setQuotaExceeded(true);
+      }
+    }
+  }, []);
+
+  // Load catalog, store logo, showcase slides, public schedule slots, and comunicados
   useEffect(() => {
     void loadCatalog(false);
     void loadConfig(false);
     void loadVitrine(false);
-  }, [loadCatalog, loadConfig, loadVitrine]);
+    void loadAgendaSlots();
+    void loadComunicados();
+  }, [loadCatalog, loadConfig, loadVitrine, loadAgendaSlots, loadComunicados]);
+
+  // Register Service Worker & handle notification click hash navigation + visibility sync
+  useEffect(() => {
+    void registerBrechoServiceWorker();
+
+    const handleSwMessage = (event: MessageEvent) => {
+      if (event.data?.type === 'NAVIGATE_HASH' && typeof event.data.hash === 'string') {
+        const targetId = event.data.hash.replace(/^#/, '');
+        const el = document.getElementById(targetId);
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth' });
+        }
+      }
+    };
+
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', handleSwMessage);
+    }
+
+    let lastCheck = Date.now();
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible' && Date.now() - lastCheck > 60000) {
+        lastCheck = Date.now();
+        void loadComunicados();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    return () => {
+      if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+        navigator.serviceWorker.removeEventListener('message', handleSwMessage);
+      }
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [loadComunicados]);
+
+  useEffect(() => {
+    if (user && isAdmin && isAdminMode) {
+      void loadAgendamentos();
+    } else {
+      setAgendamentos([]);
+    }
+  }, [user, isAdmin, isAdminMode, loadAgendamentos]);
 
   // Open piece directly when arriving from a WhatsApp ?peca= link
   useEffect(() => {
@@ -442,27 +945,30 @@ export default function App() {
 
   const activeVitrineSlides = useMemo(() => {
     const merged: VitrineSlide[] = [];
+    const showSoldSlides = isAdminMode && isAdmin;
     VITRINE_SLOT_IDS.forEach((slotId) => {
       const cloud = cloudSlides[slotId];
       const fallback = DEFAULT_VITRINE_SLIDES.find((s) => s.id === slotId);
       if (cloud) {
-        if (cloud.visible !== false && cloud.imageUrl) {
+        if (cloud.visible !== false && cloud.imageUrl && (showSoldSlides || !cloud.sold)) {
           merged.push(cloud);
         }
-      } else if (fallback) {
+      } else if (fallback && (showSoldSlides || !fallback.sold)) {
         merged.push(fallback);
       }
     });
     return merged.sort((a, b) => a.order - b.order);
-  }, [cloudSlides]);
+  }, [cloudSlides, isAdminMode, isAdmin]);
 
   const achadinhosItems = useMemo(
     () =>
-      items.filter(
-        (item) =>
+      items.filter((item) => {
+        if (getPecaAvailability(item).isFullySold) return false;
+        return (
           item.category === 'achadinhos' ||
-          (item.badgeText || '').toLowerCase().includes('achadinho'),
-      ),
+          (item.badgeText || '').toLowerCase().includes('achadinho')
+        );
+      }),
     [items],
   );
 
@@ -547,13 +1053,13 @@ export default function App() {
     const q = searchQuery.trim().toLowerCase();
     return items.filter((item) => {
       const availability = getPecaAvailability(item);
-      if (activeFilter === 'disponiveis' && availability.isFullySold) return false;
-      if (
-        activeFilter !== 'todos' &&
-        activeFilter !== 'disponiveis' &&
-        item.category !== activeFilter
-      ) {
-        return false;
+      if (activeFilter === 'perdidas') {
+        if (!availability.isFullySold) return false;
+      } else {
+        if (availability.isFullySold) return false;
+        if (activeFilter !== 'disponiveis' && item.category !== activeFilter) {
+          return false;
+        }
       }
       if (!q) return true;
       const partsMatch = (item.parts || []).some(
@@ -917,22 +1423,6 @@ export default function App() {
       throw new Error('Entre com a conta Google da loja para salvar alterações.');
     }
 
-    const sliceUtf8Bytes = (value: string, maxBytes: number): string => {
-      if (!value) return '';
-      if (typeof TextEncoder === 'undefined') return value.slice(0, maxBytes);
-      const encoder = new TextEncoder();
-      if (encoder.encode(value).length <= maxBytes) return value;
-      let out = '';
-      let usedBytes = 0;
-      for (const ch of value) {
-        const chBytes = encoder.encode(ch).length;
-        if (usedBytes + chBytes > maxBytes) break;
-        out += ch;
-        usedBytes += chBytes;
-      }
-      return out.trim();
-    };
-
     const safeTitle = sliceUtf8Bytes(payload.title.trim() || 'Peça da Vitrine', SCHEMA_LIMITS.TITLE_MAX) || 'Peça da Vitrine';
     const safeSize = sliceUtf8Bytes(payload.size.trim() || 'Tamanho Único', SCHEMA_LIMITS.SIZE_MAX) || 'Tamanho Único';
     const safePrice = sliceUtf8Bytes(payload.price.trim() || 'R$ 10,00', SCHEMA_LIMITS.PRICE_MAX) || 'R$ 10,00';
@@ -1280,7 +1770,8 @@ export default function App() {
   const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const inputEl = e.currentTarget;
     const file = inputEl.files?.[0];
-    if (!file || !user || !isAdmin) {
+    const activeUser = auth.currentUser || user;
+    if (!file || !activeUser || !isAdmin) {
       inputEl.value = '';
       return;
     }
@@ -1288,9 +1779,11 @@ export default function App() {
     setIsUploadingLogo(true);
     try {
       const compressed = await compressImageToDataUrl(file, 560, 0.85, 180000);
+      const safeStorefront = sanitizeStorefrontForSave(storefront);
       await setDoc(doc(db, 'config', 'loja'), {
         logoUrl: compressed,
-        updatedBy: user.uid,
+        storefront: safeStorefront,
+        updatedBy: activeUser.uid,
         updatedAt: serverTimestamp(),
       });
       setLogoUrl(compressed);
@@ -1306,6 +1799,58 @@ export default function App() {
       inputEl.value = '';
       setIsUploadingLogo(false);
     }
+  };
+
+  const handleSaveStorefront = async (nextConfig: StorefrontConfig) => {
+    const activeUser = auth.currentUser || user;
+    if (!activeUser || !isAdmin) {
+      throw new Error('Entre como administradora para editar os textos e banners da loja.');
+    }
+    try {
+      await activeUser.getIdToken(true);
+    } catch {
+      // Proceed offline/cached
+    }
+
+    const sanitized = sanitizeStorefrontForSave(nextConfig);
+    const safeLogoUrl =
+      logoUrl && logoUrl.length <= SCHEMA_LIMITS.LOGO_SRC_MAX_CHARS
+        ? logoUrl
+        : STORE_INFO.defaultLogo;
+
+    const totalSize = new Blob([
+      JSON.stringify({ logoUrl: safeLogoUrl, storefront: sanitized }),
+    ]).size;
+    if (totalSize > 850000 && sanitized.promoBanner.imageUrl.startsWith('data:image/')) {
+      sanitized.promoBanner.imageUrl = await shrinkImageDataUrl(
+        sanitized.promoBanner.imageUrl,
+        720,
+        120000,
+      );
+    }
+
+    try {
+      await setDoc(doc(db, 'config', 'loja'), {
+        logoUrl: safeLogoUrl,
+        storefront: sanitized,
+        updatedBy: activeUser.uid,
+        updatedAt: serverTimestamp(),
+      });
+      setStorefront(sanitized);
+      void writeCacheEntry('storefront', sanitized);
+      showToast('success', 'Alterações do site salvas e publicadas!');
+    } catch (err) {
+      try {
+        handleFirestoreError(err, OperationType.WRITE, 'config/loja');
+      } catch (wrappedErr) {
+        throw new Error(formatSaveErrorMessage(wrappedErr));
+      }
+    }
+  };
+
+  const openStorefrontEditor = (tab: StorefrontEditorTab) => {
+    setStorefrontEditorTab(tab);
+    setIsStorefrontEditorOpen(true);
   };
 
   const handleSaveVitrineSlide = async (
@@ -1460,11 +2005,337 @@ export default function App() {
     }
   };
 
+  const handlePromoBannerAction = (target: PromoBannerTarget) => {
+    if (target === 'whatsapp') return;
+    setActiveFilter(target);
+    const el = document.getElementById('vitrine');
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth' });
+    }
+  };
+
+  const pendingAgendamentosCount = useMemo(
+    () => agendamentos.filter((a) => a.status === 'pending').length,
+    [agendamentos],
+  );
+
+  const handleSubmitBooking = async (payload: {
+    date: string;
+    time: string;
+    clientName: string;
+    whatsapp: string;
+    notes: string;
+    acceptedCommitment: boolean;
+  }) => {
+    const slotKey = buildSlotKey(payload.date, payload.time);
+    const bookingRef = doc(collection(db, 'agendamentos'));
+    const slotRef = doc(db, 'agenda_slots', slotKey);
+
+    const safeName = sliceUtf8Bytes(payload.clientName.trim(), SCHEMA_LIMITS.AGENDAMENTO_NAME_MAX);
+    const safeWhats = sliceUtf8Bytes(payload.whatsapp.trim(), SCHEMA_LIMITS.AGENDAMENTO_WHATS_MAX);
+    const safeNotes = sliceUtf8Bytes(payload.notes.trim(), SCHEMA_LIMITS.AGENDAMENTO_NOTES_MAX);
+
+    const batch = writeBatch(db);
+    batch.set(slotRef, {
+      date: payload.date,
+      time: payload.time,
+      status: 'pending',
+      updatedAt: serverTimestamp(),
+    });
+    batch.set(bookingRef, {
+      date: payload.date,
+      time: payload.time,
+      slotKey,
+      clientName: safeName,
+      whatsapp: safeWhats,
+      notes: safeNotes,
+      acceptedCommitment: true,
+      status: 'pending',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    try {
+      await batch.commit();
+      const nowTs = Timestamp.now();
+      setAgendaSlots((prev) => ({
+        ...prev,
+        [slotKey]: {
+          id: slotKey,
+          date: payload.date,
+          time: payload.time,
+          status: 'pending',
+          updatedAt: nowTs,
+        },
+      }));
+      if (user && isAdmin && isAdminMode) {
+        setAgendamentos((prev) => [
+          {
+            id: bookingRef.id,
+            date: payload.date,
+            time: payload.time,
+            slotKey,
+            clientName: safeName,
+            whatsapp: safeWhats,
+            notes: safeNotes,
+            acceptedCommitment: true,
+            status: 'pending',
+            createdAt: nowTs,
+            updatedAt: nowTs,
+          },
+          ...prev,
+        ]);
+      }
+      showToast('success', 'Solicitação registrada! Envie pelo WhatsApp para a Denise confirmar.');
+    } catch (err) {
+      if (isFirestorePermissionError(err)) {
+        throw new Error(
+          'Esse dia e horário acabou de ser reservado por outra cliente. Escolha outro horário ou chame no WhatsApp.',
+        );
+      }
+      throw new Error(formatSaveErrorMessage(err));
+    }
+  };
+
+  const handleAdminToggleSlotBlock = async (date: string, time: string) => {
+    const activeUser = auth.currentUser || user;
+    if (!activeUser || !isAdmin) return;
+    const slotKey = buildSlotKey(date, time);
+    const current = agendaSlots[slotKey];
+
+    try {
+      if (current?.status === 'blocked') {
+        await deleteDoc(doc(db, 'agenda_slots', slotKey));
+        setAgendaSlots((prev) => {
+          const next = { ...prev };
+          delete next[slotKey];
+          return next;
+        });
+        showToast('success', `Horário ${time} liberado no calendário.`);
+      } else if (!current) {
+        await setDoc(doc(db, 'agenda_slots', slotKey), {
+          date,
+          time,
+          status: 'blocked',
+          updatedAt: serverTimestamp(),
+        });
+        setAgendaSlots((prev) => ({
+          ...prev,
+          [slotKey]: {
+            id: slotKey,
+            date,
+            time,
+            status: 'blocked',
+            updatedAt: Timestamp.now(),
+          },
+        }));
+        showToast('success', `Horário ${time} bloqueado no calendário.`);
+      }
+    } catch (err) {
+      showToast('error', formatSaveErrorMessage(err));
+    }
+  };
+
+  const handleUpdateAgendamentoStatus = async (
+    item: Agendamento,
+    nextStatus: AgendamentoStatus,
+  ) => {
+    const activeUser = auth.currentUser || user;
+    if (!activeUser || !isAdmin) return;
+
+    const batch = writeBatch(db);
+    const agRef = doc(db, 'agendamentos', item.id);
+    const slotRef = doc(db, 'agenda_slots', item.slotKey);
+
+    batch.update(agRef, {
+      status: nextStatus,
+      confirmedBy: activeUser.uid,
+      updatedAt: serverTimestamp(),
+    });
+
+    if (nextStatus === 'confirmed') {
+      batch.set(slotRef, {
+        date: item.date,
+        time: item.time,
+        status: 'confirmed',
+        updatedAt: serverTimestamp(),
+      });
+    } else if (nextStatus === 'cancelled' || nextStatus === 'no_show') {
+      batch.delete(slotRef);
+    }
+
+    try {
+      await batch.commit();
+      const nowTs = Timestamp.now();
+      setAgendamentos((prev) =>
+        prev.map((ag) =>
+          ag.id === item.id
+            ? { ...ag, status: nextStatus, confirmedBy: activeUser.uid, updatedAt: nowTs }
+            : ag,
+        ),
+      );
+      setAgendaSlots((prev) => {
+        const next = { ...prev };
+        if (nextStatus === 'confirmed') {
+          next[item.slotKey] = {
+            id: item.slotKey,
+            date: item.date,
+            time: item.time,
+            status: 'confirmed',
+            updatedAt: nowTs,
+          };
+        } else if (nextStatus === 'cancelled' || nextStatus === 'no_show') {
+          delete next[item.slotKey];
+        }
+        return next;
+      });
+      showToast(
+        'success',
+        nextStatus === 'confirmed'
+          ? `Horário de ${item.clientName} confirmado!`
+          : nextStatus === 'no_show'
+            ? `Falta registrada para ${item.clientName} e horário liberado.`
+            : `Agendamento recusado e horário liberado.`,
+      );
+    } catch (err) {
+      try {
+        handleFirestoreError(err, OperationType.UPDATE, `agendamentos/${item.id}`);
+      } catch (wrapped) {
+        throw new Error(formatSaveErrorMessage(wrapped));
+      }
+    }
+  };
+
+  const handleDeleteAgendamento = async (item: Agendamento) => {
+    const activeUser = auth.currentUser || user;
+    if (!activeUser || !isAdmin) return;
+    try {
+      const batch = writeBatch(db);
+      batch.delete(doc(db, 'agendamentos', item.id));
+      const existingSlot = agendaSlots[item.slotKey];
+      if (existingSlot && existingSlot.status !== 'blocked') {
+        batch.delete(doc(db, 'agenda_slots', item.slotKey));
+      }
+      await batch.commit();
+
+      setAgendamentos((prev) => prev.filter((ag) => ag.id !== item.id));
+      setAgendaSlots((prev) => {
+        if (!prev[item.slotKey] || prev[item.slotKey].status === 'blocked') return prev;
+        const next = { ...prev };
+        delete next[item.slotKey];
+        return next;
+      });
+      showToast('success', 'Registro de agendamento removido.');
+    } catch (err) {
+      try {
+        handleFirestoreError(err, OperationType.DELETE, `agendamentos/${item.id}`);
+      } catch (wrapped) {
+        throw new Error(formatSaveErrorMessage(wrapped));
+      }
+    }
+  };
+
+  const handleActivatePush = async () => {
+    const res = await requestPushPermissionAndSubscribe();
+    setPushPermission(res.permission);
+    setIsPushActive(isPushOptedIn());
+    showToast(res.ok ? 'success' : 'error', res.message);
+  };
+
+  const handleTestPush = async () => {
+    const latest = comunicados[0];
+    const title = latest?.title || 'Brechó D.J · Loja do 10 — Denise Jesus';
+    const body =
+      latest?.body ||
+      'As notificações push estão ativas para Novidades da Semana e comunicados!';
+    const sent = await triggerStoreNotification(title, body, latest?.targetHash || '#vitrine');
+    showToast(
+      sent ? 'success' : 'error',
+      sent
+        ? 'Notificação enviada neste dispositivo!'
+        : 'Não foi possível exibir a notificação agora. Confira as permissões do navegador.',
+    );
+  };
+
+  const handlePublishComunicado = async (payload: {
+    title: string;
+    body: string;
+    tag: ComunicadoTag;
+    targetHash: string;
+  }) => {
+    const activeUser = auth.currentUser || user;
+    if (!activeUser || !isAdmin) {
+      throw new Error('Entre como administradora para enviar comunicados e push.');
+    }
+
+    const safeTitle = sliceUtf8Bytes(payload.title.trim(), SCHEMA_LIMITS.COMUNICADO_TITLE_MAX);
+    const safeBody = sliceUtf8Bytes(payload.body.trim(), SCHEMA_LIMITS.COMUNICADO_BODY_MAX);
+    const safeHash = sliceUtf8Bytes(
+      payload.targetHash.trim() || '#vitrine',
+      SCHEMA_LIMITS.COMUNICADO_HASH_MAX,
+    );
+
+    try {
+      const ref = await addDoc(collection(db, 'comunicados'), {
+        title: safeTitle,
+        body: safeBody,
+        tag: payload.tag,
+        targetHash: safeHash,
+        createdBy: activeUser.uid,
+        createdAt: serverTimestamp(),
+      });
+      const created: Comunicado = {
+        id: ref.id,
+        title: safeTitle,
+        body: safeBody,
+        tag: payload.tag,
+        targetHash: safeHash,
+        createdBy: activeUser.uid,
+        createdAt: Timestamp.now(),
+      };
+      setComunicados((prev) => [created, ...prev].slice(0, 10));
+      setLastSeenComunicadoId(ref.id);
+      if (isPushOptedIn()) {
+        void triggerStoreNotification(safeTitle, safeBody, safeHash);
+      }
+      showToast('success', 'Comunicado publicado para todas as clientes e alerta enviado!');
+    } catch (err) {
+      try {
+        handleFirestoreError(err, OperationType.CREATE, 'comunicados');
+      } catch (wrapped) {
+        throw new Error(formatSaveErrorMessage(wrapped));
+      }
+    }
+  };
+
+  const handleDeleteComunicado = async (id: string) => {
+    const activeUser = auth.currentUser || user;
+    if (!activeUser || !isAdmin) return;
+    try {
+      await deleteDoc(doc(db, 'comunicados', id));
+      setComunicados((prev) => prev.filter((c) => c.id !== id));
+      showToast('success', 'Comunicado removido.');
+    } catch (err) {
+      try {
+        handleFirestoreError(err, OperationType.DELETE, `comunicados/${id}`);
+      } catch (wrapped) {
+        throw new Error(formatSaveErrorMessage(wrapped));
+      }
+    }
+  };
+
   const handleRefreshFromCloud = async () => {
     if (isRefreshingCatalog) return;
     setIsRefreshingCatalog(true);
     try {
-      await Promise.all([loadCatalog(true), loadConfig(true), loadVitrine(true)]);
+      await Promise.all([
+        loadCatalog(true),
+        loadConfig(true),
+        loadVitrine(true),
+        loadAgendaSlots(),
+        loadComunicados(),
+        ...(user && isAdmin && isAdminMode ? [loadAgendamentos()] : []),
+      ]);
     } finally {
       setIsRefreshingCatalog(false);
     }
@@ -1482,11 +2353,23 @@ export default function App() {
   return (
     <div className="min-h-screen bg-[#F7F3EB] text-[#2D312B] pb-24">
       <Navbar
+        brandName={storefront.brandName}
         isAdminMode={isAdminMode}
         isAuthLoading={isAuthLoading}
         bagCount={bagTotalPieces}
+        isPushActive={isPushActive}
         onToggleAdmin={handleToggleAdmin}
         onOpenBag={() => setIsBagOpen(true)}
+        onSelectLotes={() => handleSelectFeaturedCategory('lotes')}
+        onSelectFardos={() => handleSelectFeaturedCategory('fardos')}
+        onClickBell={() => {
+          const el = document.getElementById('comunidade-vip');
+          if (el) {
+            el.scrollIntoView({ behavior: 'smooth' });
+          } else {
+            void handleActivatePush();
+          }
+        }}
       />
 
       {feedback && (
@@ -1513,12 +2396,21 @@ export default function App() {
       )}
 
       <main>
+        <PromoBanner
+          banner={storefront.promoBanner}
+          isAdminMode={isAdminMode && isAdmin}
+          onAction={handlePromoBannerAction}
+          onOpenEditor={() => openStorefrontEditor('banner')}
+        />
+
         <Hero
           logoUrl={logoUrl}
           availableCount={availableCount}
           slides={activeVitrineSlides}
+          storefront={storefront}
           isAdminMode={isAdminMode && isAdmin}
           onOpenVitrineManager={() => setIsVitrineManagerOpen(true)}
+          onOpenStorefrontEditor={() => openStorefrontEditor('hero')}
           onToggleSlideSold={handleQuickToggleSlideSold}
           onDeleteSlide={handleQuickDeleteSlide}
         />
@@ -1526,7 +2418,23 @@ export default function App() {
         {/* Featured Categories */}
         <FeaturedCategories
           activeFilter={activeFilter}
+          storefront={storefront}
+          isAdminMode={isAdminMode && isAdmin}
           onSelectCategory={handleSelectFeaturedCategory}
+          onOpenEditor={() => openStorefrontEditor('categorias')}
+        />
+
+        {/* WhatsApp VIP, Facebook Page & Push Notifications */}
+        <CommunityPushSection
+          community={storefront.community}
+          latestComunicado={comunicados[0] || null}
+          pushPermission={pushPermission}
+          isPushActive={isPushActive}
+          isAdminMode={isAdminMode && isAdmin}
+          onActivatePush={handleActivatePush}
+          onTestPush={handleTestPush}
+          onOpenEditor={() => openStorefrontEditor('comunidade')}
+          onOpenPushComposer={() => setIsPushComposerOpen(true)}
         />
 
         {/* Achadinhos Raros Section */}
@@ -1534,23 +2442,35 @@ export default function App() {
           <div className="bg-[#FFFDF9] border border-[#E2D9C8] rounded-2xl p-5 sm:p-7">
             <div className="flex flex-wrap items-center justify-between gap-4 mb-5">
               <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#3B4A38] mb-1">
-                  Curadoria Especial · Até 15 fotos por peça
-                </p>
+                {storefront.achadinhosEyebrow.trim() && (
+                  <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#3B4A38] mb-1">
+                    {storefront.achadinhosEyebrow}
+                  </p>
+                )}
                 <h2 className="font-serif text-2xl sm:text-3xl font-bold text-[#293527]">
-                  Achadinhos Raros
+                  {storefront.achadinhosTitle || 'Achadinhos Raros'}
                 </h2>
               </div>
 
               {isAdminMode && isAdmin && (
-                <button
-                  type="button"
-                  onClick={() => openNewPecaModal('achadinhos', 'Achadinho Raro')}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#3B4A38] text-white text-xs font-semibold hover:bg-[#293527] transition-colors cursor-pointer"
-                >
-                  <Sparkles className="w-4 h-4" aria-hidden="true" />
-                  <span>Adicionar Achadinho Raro</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => openStorefrontEditor('categorias')}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#C5A059] bg-[#F7F3EB] text-[#3B4A38] text-xs font-semibold hover:bg-[#EAE2D3] transition-colors cursor-pointer"
+                  >
+                    <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Editar Título</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openNewPecaModal('achadinhos', 'Achadinho Raro')}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#3B4A38] text-white text-xs font-semibold hover:bg-[#293527] transition-colors cursor-pointer"
+                  >
+                    <Sparkles className="w-4 h-4" aria-hidden="true" />
+                    <span>Adicionar Achadinho Raro</span>
+                  </button>
+                </div>
               )}
             </div>
 
@@ -1625,6 +2545,54 @@ export default function App() {
                 >
                   <Plus className="w-4 h-4" aria-hidden="true" />
                   <span>Adicionar Peça</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => openNewPecaModal('lotes', 'Lote')}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#F7F3EB] border border-[#3B4A38] text-[#3B4A38] text-xs font-semibold hover:bg-[#EAE2D3] transition-colors cursor-pointer"
+                >
+                  <Package className="w-4 h-4" aria-hidden="true" />
+                  <span>Adicionar Lote</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => openNewPecaModal('fardos', 'Fardo')}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#F7F3EB] border border-[#3B4A38] text-[#3B4A38] text-xs font-semibold hover:bg-[#EAE2D3] transition-colors cursor-pointer"
+                >
+                  <Package className="w-4 h-4" aria-hidden="true" />
+                  <span>Adicionar Fardo</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => openStorefrontEditor('banner')}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#C5A059] text-[#293527] text-xs font-bold hover:bg-[#D4B26E] transition-colors cursor-pointer"
+                >
+                  <Megaphone className="w-4 h-4" aria-hidden="true" />
+                  <span>Banner &amp; Textos do Site</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setIsPushComposerOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#F7F3EB] border border-[#3B4A38] text-[#3B4A38] text-xs font-semibold hover:bg-[#EAE2D3] transition-colors cursor-pointer"
+                >
+                  <BellRing className="w-4 h-4" aria-hidden="true" />
+                  <span>Enviar Push / Comunicado</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setIsAgendaModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#F7F3EB] border border-[#3B4A38] text-[#3B4A38] text-xs font-semibold hover:bg-[#EAE2D3] transition-colors cursor-pointer"
+                >
+                  <Calendar className="w-4 h-4" aria-hidden="true" />
+                  <span>
+                    Agenda da Loja
+                    {pendingAgendamentosCount > 0 ? ` (${pendingAgendamentosCount})` : ''}
+                  </span>
                 </button>
 
                 <button
@@ -1721,6 +2689,44 @@ export default function App() {
               </p>
             </div>
           )}
+
+          {/* Vitrine / Novidades da Semana Header */}
+          <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+            <div>
+              {activeFilter === 'perdidas' ? (
+                <>
+                  <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#991B1B] mb-1">
+                    Arquivo de Peças Vendidas · Já foram para outro guarda-roupa
+                  </p>
+                  <h2 className="font-serif text-2xl sm:text-3xl font-bold text-[#293527]">
+                    Peças que você perdeu!
+                  </h2>
+                </>
+              ) : (
+                <>
+                  {storefront.vitrineEyebrow.trim() && (
+                    <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#3B4A38] mb-1">
+                      {storefront.vitrineEyebrow}
+                    </p>
+                  )}
+                  <h2 className="font-serif text-2xl sm:text-3xl font-bold text-[#293527]">
+                    {storefront.vitrineTitle || 'Novidades da Semana'}
+                  </h2>
+                </>
+              )}
+            </div>
+
+            {isAdminMode && isAdmin && (
+              <button
+                type="button"
+                onClick={() => openStorefrontEditor('categorias')}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#C5A059] bg-[#FFFDF9] text-[#3B4A38] text-xs font-semibold hover:bg-[#EAE2D3] transition-colors cursor-pointer"
+              >
+                <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Editar Título</span>
+              </button>
+            )}
+          </div>
 
           {/* Filter Bar & Search */}
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
@@ -1833,15 +2839,56 @@ export default function App() {
             </div>
           )}
 
-          <InfoSection />
+          <StoreScheduleSection
+            fixedStore={storefront.fixedStore}
+            slotsMap={agendaSlots}
+            isAdminMode={isAdminMode && isAdmin}
+            pendingCount={pendingAgendamentosCount}
+            onOpenStoreEditor={() => openStorefrontEditor('loja')}
+            onOpenAgendaAdmin={() => setIsAgendaModalOpen(true)}
+            onSubmitBooking={handleSubmitBooking}
+            onAdminToggleSlotBlock={handleAdminToggleSlotBlock}
+          />
+
+          <InfoSection
+            info={storefront.infoSection}
+            isAdminMode={isAdminMode && isAdmin}
+            onOpenEditor={() => openStorefrontEditor('entrega')}
+          />
         </section>
       </main>
 
-      <footer className="max-w-[1200px] mx-auto px-4 sm:px-6 pt-10 pb-4 text-center text-xs text-[#666B62] space-y-1">
-        <p className="font-semibold text-[#3B4A38]">{STORE_INFO.brandFull}</p>
+      <footer className="max-w-[1200px] mx-auto px-4 sm:px-6 pt-10 pb-4 text-center text-xs text-[#666B62] space-y-2">
+        <p className="font-semibold text-[#3B4A38]">
+          {storefront.brandName || STORE_INFO.brandName} — Garimpo &amp; Brechó · Loja do 10
+        </p>
         <p>
           WhatsApp: {STORE_INFO.whatsappDisplay} · Compra Inteligente &amp; Moda Sustentável
         </p>
+        {(storefront.community.whatsappGroupUrl || storefront.community.facebookPageUrl) && (
+          <div className="flex flex-wrap items-center justify-center gap-4 pt-1">
+            {storefront.community.whatsappGroupUrl && (
+              <a
+                href={storefront.community.whatsappGroupUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-semibold text-[#166534] hover:underline"
+              >
+                Grupo VIP WhatsApp
+              </a>
+            )}
+            {storefront.community.facebookPageUrl && (
+              <a
+                href={storefront.community.facebookPageUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-semibold text-[#1D4ED8] hover:underline"
+              >
+                Facebook Brechó D.J
+              </a>
+            )}
+          </div>
+        )}
       </footer>
 
       {/* Compact Sticky WhatsApp CTA */}
@@ -1928,6 +2975,33 @@ export default function App() {
         onSaveConfig={handleSavePdvConfig}
         onSyncOutbound={handleSyncPdvOutbound}
         onPushCatalog={handlePushCatalogToPdv}
+      />
+
+      <StorefrontEditorModal
+        isOpen={isStorefrontEditorOpen}
+        initialTab={storefrontEditorTab}
+        config={storefront}
+        onClose={() => setIsStorefrontEditorOpen(false)}
+        onSave={handleSaveStorefront}
+      />
+
+      <AgendaAdminModal
+        isOpen={isAgendaModalOpen}
+        agendamentos={agendamentos}
+        fixedStore={storefront.fixedStore}
+        isLoading={isLoadingAgendamentos}
+        onClose={() => setIsAgendaModalOpen(false)}
+        onRefresh={loadAgendamentos}
+        onUpdateStatus={handleUpdateAgendamentoStatus}
+        onDelete={handleDeleteAgendamento}
+      />
+
+      <PushComunicadoModal
+        isOpen={isPushComposerOpen}
+        comunicados={comunicados}
+        onClose={() => setIsPushComposerOpen(false)}
+        onPublish={handlePublishComunicado}
+        onDelete={handleDeleteComunicado}
       />
     </div>
   );

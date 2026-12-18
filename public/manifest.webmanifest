@@ -1,0 +1,32 @@
+{
+  "id": "./",
+  "name": "Denise Jesus — Garimpo & Brechó | Loja do 10",
+  "short_name": "Brechó D.J",
+  "description": "Vitrine do Brechó Denise Jesus (Loja do 10): Novidades da Semana, Achadinhos Raros, Lotes, Fardos, Agenda e Comunidade VIP.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#F7F3EB",
+  "theme_color": "#3B4A38",
+  "lang": "pt-BR",
+  "icons": [
+    {
+      "src": "./pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
