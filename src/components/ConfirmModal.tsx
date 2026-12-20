@@ -28,8 +28,8 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
       aria-modal="true"
       aria-labelledby="confirm-modal-title"
     >
-      <div className="bg-[#FFFDF9] border border-[#E2D9C8] rounded-2xl max-w-sm w-full p-6">
-        <h3 id="confirm-modal-title" className="font-serif text-xl font-bold text-[#293527] mb-2">
+      <div className="bg-linho-card border border-[#E2D9C8] rounded-2xl max-w-sm w-full p-6">
+        <h3 id="confirm-modal-title" className="font-serif text-xl font-bold text-oliva-escuro mb-2">
           {title}
         </h3>
         <p className="text-sm text-[#666B62] mb-6 leading-relaxed">{description}</p>
@@ -38,7 +38,7 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
             type="button"
             onClick={onCancel}
             disabled={isSubmitting}
-            className="px-4 py-2 rounded-xl bg-[#EAE2D3] text-[#2D312B] text-sm font-semibold hover:bg-[#E2D9C8] transition-colors cursor-pointer"
+            className="px-4 py-2 rounded-xl bg-[#EAE2D3] text-texto text-sm font-semibold hover:bg-[#E2D9C8] transition-colors cursor-pointer"
           >
             Cancelar
           </button>

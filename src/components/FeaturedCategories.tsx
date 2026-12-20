@@ -41,7 +41,7 @@ export const FeaturedCategories: React.FC<FeaturedCategoriesProps> = ({
     >
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-baseline gap-3">
-          <h2 className="font-serif text-xl sm:text-2xl font-bold text-[#293527]">
+          <h2 className="font-serif text-xl sm:text-2xl font-bold text-oliva-escuro">
             Categorias em Destaque
           </h2>
           <span className="text-xs text-[#666B62]">Toque para filtrar a vitrine</span>
@@ -51,7 +51,7 @@ export const FeaturedCategories: React.FC<FeaturedCategoriesProps> = ({
           <button
             type="button"
             onClick={onOpenEditor}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#C5A059] bg-[#FFFDF9] text-[#3B4A38] text-xs font-semibold hover:bg-[#EAE2D3] transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-dourado bg-linho-card text-oliva text-xs font-semibold hover:bg-[#EAE2D3] transition-colors cursor-pointer"
           >
             <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Editar Categorias, Lotes &amp; Fardos</span>
@@ -71,8 +71,8 @@ export const FeaturedCategories: React.FC<FeaturedCategoriesProps> = ({
                 !cat.visible ? 'opacity-60 border-dashed ' : ''
               }${
                 isSelected
-                  ? 'bg-[#3B4A38] border-[#3B4A38] text-white'
-                  : 'bg-[#FFFDF9] border-[#E2D9C8] text-[#293527] hover:bg-[#EAE2D3]'
+                  ? 'bg-oliva border-oliva text-white'
+                  : 'bg-linho-card border-[#E2D9C8] text-oliva-escuro hover:bg-[#EAE2D3]'
               }`}
             >
               <div className="flex items-center justify-between gap-1.5 mb-1">

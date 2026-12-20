@@ -6,6 +6,8 @@ import { buildWhatsAppLink } from '../utils/media';
 interface PromoBannerProps {
   banner: PromoBannerConfig;
   isAdminMode: boolean;
+  whatsappNumber?: string;
+  storeName?: string;
   onAction: (target: PromoBannerTarget) => void;
   onOpenEditor: () => void;
 }
@@ -13,6 +15,8 @@ interface PromoBannerProps {
 export const PromoBanner: React.FC<PromoBannerProps> = ({
   banner,
   isAdminMode,
+  whatsappNumber = STORE_INFO.whatsappNumber,
+  storeName,
   onAction,
   onOpenEditor,
 }) => {
@@ -20,9 +24,9 @@ export const PromoBanner: React.FC<PromoBannerProps> = ({
     if (!isAdminMode) return null;
     return (
       <div className="max-w-[1200px] mx-auto px-4 sm:px-6 pt-4">
-        <div className="rounded-xl border border-dashed border-[#C5A059] bg-[#FFFDF9] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 text-xs text-[#293527]">
-            <Megaphone className="w-4 h-4 text-[#3B4A38] shrink-0" aria-hidden="true" />
+        <div className="rounded-xl border border-dashed border-dourado bg-linho-card px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 text-xs text-oliva-escuro">
+            <Megaphone className="w-4 h-4 text-oliva shrink-0" aria-hidden="true" />
             <span>
               <strong>Banner de Promoção</strong> está oculto para as clientes. Adicione uma foto e
               texto promocional quando quiser exibir no topo da loja.
@@ -31,7 +35,7 @@ export const PromoBanner: React.FC<PromoBannerProps> = ({
           <button
             type="button"
             onClick={onOpenEditor}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#3B4A38] text-white text-xs font-semibold hover:bg-[#293527] transition-colors cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-oliva text-white text-xs font-semibold hover:bg-oliva-escuro transition-colors cursor-pointer whitespace-nowrap"
           >
             <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Colocar Banner de Promoção</span>
@@ -42,9 +46,13 @@ export const PromoBanner: React.FC<PromoBannerProps> = ({
   }
 
   const isWhatsApp = banner.target === 'whatsapp';
+  const brandLabel = (storeName || STORE_INFO.brandName).trim();
+  const isDeniseBrand = brandLabel.toLowerCase().includes('denise');
   const whatsHref = buildWhatsAppLink(
-    STORE_INFO.whatsappNumber,
-    `Olá Denise! Vi a promoção "${banner.title}" no site e quero aproveitar!`,
+    whatsappNumber,
+    isDeniseBrand
+      ? `Olá Denise! Vi a promoção "${banner.title}" no site e quero aproveitar!`
+      : `Olá! Vi a promoção "${banner.title}" na vitrine da *${brandLabel}* e quero aproveitar!`,
   );
 
   return (
@@ -52,7 +60,7 @@ export const PromoBanner: React.FC<PromoBannerProps> = ({
       aria-label="Banner de Promoção"
       className="max-w-[1200px] mx-auto px-4 sm:px-6 pt-4 sm:pt-5"
     >
-      <div className="relative rounded-2xl border border-[#C5A059] bg-[#293527] text-white overflow-hidden">
+      <div className="relative rounded-2xl border border-dourado bg-oliva-escuro text-white overflow-hidden">
         <div className="grid grid-cols-1 md:grid-cols-12 items-center">
           <div
             className={`${
@@ -61,7 +69,7 @@ export const PromoBanner: React.FC<PromoBannerProps> = ({
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               {banner.badge.trim() ? (
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-[#C5A059] text-[#293527] text-[11px] font-bold uppercase tracking-wider">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-dourado text-oliva-escuro text-[11px] font-bold uppercase tracking-wider">
                   <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>{banner.badge}</span>
                 </span>
@@ -73,7 +81,7 @@ export const PromoBanner: React.FC<PromoBannerProps> = ({
                 <button
                   type="button"
                   onClick={onOpenEditor}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#FFFDF9] text-[#293527] text-xs font-semibold hover:bg-[#EAE2D3] transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-linho-card text-oliva-escuro text-xs font-semibold hover:bg-[#EAE2D3] transition-colors cursor-pointer"
                 >
                   <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Editar Banner</span>
@@ -82,13 +90,13 @@ export const PromoBanner: React.FC<PromoBannerProps> = ({
             </div>
 
             {banner.title.trim() && (
-              <h2 className="font-serif text-2xl sm:text-3xl font-bold leading-tight text-[#FFFDF9] text-balance">
+              <h2 className="font-serif text-2xl sm:text-3xl font-bold leading-tight text-linho-card text-balance">
                 {banner.title}
               </h2>
             )}
 
             {banner.subtitle.trim() && (
-              <p className="text-xs sm:text-sm text-[#F7F3EB]/90 leading-relaxed max-w-2xl">
+              <p className="text-xs sm:text-sm text-linho/90 leading-relaxed max-w-2xl">
                 {banner.subtitle}
               </p>
             )}
@@ -109,7 +117,7 @@ export const PromoBanner: React.FC<PromoBannerProps> = ({
                   <button
                     type="button"
                     onClick={() => onAction(banner.target)}
-                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#C5A059] text-[#293527] text-xs sm:text-sm font-bold hover:bg-[#D4B26E] transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-dourado text-oliva-escuro text-xs sm:text-sm font-bold hover:bg-[#D4B26E] transition-colors cursor-pointer"
                   >
                     <span>{banner.buttonText}</span>
                     <ArrowRight className="w-4 h-4" aria-hidden="true" />

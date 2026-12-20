@@ -40,10 +40,10 @@ export const MediaVideo: React.FC<MediaVideoProps> = ({
             e.stopPropagation();
             onOpenDetail?.();
           }}
-          className="w-full h-full flex flex-col items-center justify-center gap-2.5 p-4 bg-[#293527] text-white text-center cursor-pointer hover:bg-[#3B4A38] transition-colors"
+          className="w-full h-full flex flex-col items-center justify-center gap-2.5 p-4 bg-oliva-escuro text-white text-center cursor-pointer hover:bg-oliva transition-colors"
           aria-label={`Assistir vídeo de ${title} (${parsed.provider})`}
         >
-          <span className="w-12 h-12 rounded-full bg-[#C5A059] text-[#293527] flex items-center justify-center shadow-md">
+          <span className="w-12 h-12 rounded-full bg-dourado text-oliva-escuro flex items-center justify-center shadow-md">
             <Play className="w-5 h-5 fill-current ml-0.5" aria-hidden="true" />
           </span>
           <span className="text-xs font-semibold leading-snug">
@@ -59,9 +59,9 @@ export const MediaVideo: React.FC<MediaVideoProps> = ({
         target="_blank"
         rel="noopener noreferrer"
         onClick={(e) => e.stopPropagation()}
-        className="w-full h-full flex flex-col items-center justify-center gap-2.5 p-4 bg-[#293527] text-white text-center hover:bg-[#3B4A38] transition-colors"
+        className="w-full h-full flex flex-col items-center justify-center gap-2.5 p-4 bg-oliva-escuro text-white text-center hover:bg-oliva transition-colors"
       >
-        <span className="w-12 h-12 rounded-full bg-[#C5A059] text-[#293527] flex items-center justify-center shadow-md">
+        <span className="w-12 h-12 rounded-full bg-dourado text-oliva-escuro flex items-center justify-center shadow-md">
           <ExternalLink className="w-5 h-5" aria-hidden="true" />
         </span>
         <span className="text-xs font-semibold leading-snug">Abrir Vídeo da Peça</span>
@@ -93,8 +93,8 @@ export const MediaVideo: React.FC<MediaVideoProps> = ({
   }
 
   return (
-    <div className="w-full h-full flex flex-col items-center justify-center gap-3 p-6 bg-[#293527] text-white text-center">
-      <Video className="w-10 h-10 text-[#C5A059]" aria-hidden="true" />
+    <div className="w-full h-full flex flex-col items-center justify-center gap-3 p-6 bg-oliva-escuro text-white text-center">
+      <Video className="w-10 h-10 text-dourado" aria-hidden="true" />
       <p className="text-sm font-medium max-w-xs text-white/90">
         Este vídeo está hospedado em um link externo.
       </p>
@@ -102,7 +102,7 @@ export const MediaVideo: React.FC<MediaVideoProps> = ({
         href={parsed.externalUrl}
         target="_blank"
         rel="noopener noreferrer"
-        className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#C5A059] text-[#293527] text-xs font-bold hover:opacity-90 transition-opacity"
+        className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-dourado text-oliva-escuro text-xs font-bold hover:opacity-90 transition-opacity"
       >
         <ExternalLink className="w-4 h-4" aria-hidden="true" />
         <span>Assistir Vídeo Agora</span>

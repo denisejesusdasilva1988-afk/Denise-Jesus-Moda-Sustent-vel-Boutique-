@@ -4,25 +4,32 @@ import {
   ImagePlus,
   Layers,
   Megaphone,
+  Palette,
   RotateCcw,
   Save,
   Share2,
   Sparkles,
+  Store,
   Trash2,
   Truck,
   X,
 } from 'lucide-react';
 import {
   DEFAULT_STOREFRONT_CONFIG,
+  DEFAULT_THEME_CONFIG,
   PromoBannerTarget,
   SCHEMA_LIMITS,
   StorefrontConfig,
+  StorefrontThemeConfig,
+  THEME_PRESETS,
 } from '../types';
 import { compressImageToDataUrl } from '../utils/media';
+import { applyStorefrontTheme, resolveStorefrontTheme } from '../utils/theme';
 
 export type StorefrontEditorTab =
   | 'banner'
   | 'hero'
+  | 'tema'
   | 'categorias'
   | 'loja'
   | 'comunidade'
@@ -172,12 +179,107 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
     const cloned = structuredClone(DEFAULT_STOREFRONT_CONFIG);
     setDraft(cloned);
     setSlotsText(cloned.fixedStore.slots.join(', '));
+    applyStorefrontTheme(cloned.theme);
     setErrorMsg(null);
+  };
+
+  const activeTheme = resolveStorefrontTheme(draft.theme);
+  const activeContact = draft.contact || {
+    whatsappNumber: DEFAULT_STOREFRONT_CONFIG.contact!.whatsappNumber,
+    whatsappDisplay: DEFAULT_STOREFRONT_CONFIG.contact!.whatsappDisplay,
+    instagramHandle: '',
+    footerNote: DEFAULT_STOREFRONT_CONFIG.contact!.footerNote,
+  };
+
+  const updateThemeField = (field: keyof StorefrontThemeConfig, value: string) => {
+    const nextTheme = { ...activeTheme, [field]: value.toUpperCase() };
+    setDraft((prev) => ({ ...prev, theme: nextTheme }));
+    applyStorefrontTheme(nextTheme);
+  };
+
+  const applyThemePreset = (presetTheme: StorefrontThemeConfig) => {
+    const nextTheme = { ...presetTheme };
+    setDraft((prev) => ({ ...prev, theme: nextTheme }));
+    applyStorefrontTheme(nextTheme);
+  };
+
+  const applyBusinessPreset = (mode: 'brecho' | 'loja-roupa') => {
+    if (mode === 'brecho') {
+      const d = DEFAULT_STOREFRONT_CONFIG;
+      setDraft((prev) => ({
+        ...prev,
+        heroEyebrow: d.heroEyebrow,
+        heroTitle: d.heroTitle,
+        heroSubtitle: d.heroSubtitle,
+        promoHighlightLeft: d.promoHighlightLeft,
+        promoHighlightRight: d.promoHighlightRight,
+        vitrineEyebrow: d.vitrineEyebrow,
+        vitrineTitle: d.vitrineTitle,
+        achadinhosEyebrow: d.achadinhosEyebrow,
+        achadinhosTitle: d.achadinhosTitle,
+        catModaSustentavel: { ...d.catModaSustentavel },
+        catBoutique: { ...d.catBoutique },
+        catMadureira: { ...d.catMadureira },
+        catKit4: { ...d.catKit4 },
+        catLotes: { ...d.catLotes },
+        catFardos: { ...d.catFardos },
+        productFallbackDesc: d.productFallbackDesc,
+        availabilityNote: d.availabilityNote,
+      }));
+      return;
+    }
+
+    setDraft((prev) => ({
+      ...prev,
+      heroEyebrow: 'Loja de Roupas · Coleção Atual',
+      heroTitle: 'Moda Feminina, Tendências & Plus Size',
+      heroSubtitle:
+        'Peças novas com grade completa do PP ao Plus Size. Escolha seu tamanho e finalize seu pedido direto pelo WhatsApp.',
+      promoHighlightLeft: 'Novidades Toda Semana',
+      promoHighlightRight: 'Atacado, Varejo & Envio Rápido',
+      vitrineEyebrow: 'Lançamentos · Estoque Atualizado',
+      vitrineTitle: 'Novidades da Coleção',
+      achadinhosEyebrow: 'Seleção Especial · Peças em Alta',
+      achadinhosTitle: 'Destaques da Loja',
+      catModaSustentavel: {
+        title: 'Lançamentos',
+        subtitle: 'Peças novas que acabaram de chegar na loja',
+        visible: true,
+      },
+      catBoutique: {
+        title: 'Moda Boutique',
+        subtitle: 'Looks selecionados para o dia a dia e festas',
+        visible: true,
+      },
+      catMadureira: {
+        title: 'Retirada na Loja',
+        subtitle: 'Compre online e retire no nosso endereço fixo',
+        visible: true,
+      },
+      catKit4: {
+        title: 'Promoções & Kits',
+        subtitle: 'Combos especiais e descontos progressivos',
+        visible: true,
+      },
+      catLotes: {
+        title: 'Atacado & Lotes',
+        subtitle: 'Condições especiais para revendedoras',
+        visible: true,
+      },
+      catFardos: {
+        title: 'Plus Size & Grades',
+        subtitle: 'Numeração inclusiva do PP ao G3 / 50',
+        visible: true,
+      },
+      productFallbackDesc: 'Peça nova com excelente acabamento e estoque por tamanho.',
+      availabilityNote: 'Troca facilitada em até 7 dias · Retirada na loja ou envio para todo o Brasil.',
+    }));
   };
 
   const tabs: { id: StorefrontEditorTab; label: string; icon: React.ReactNode }[] = [
     { id: 'banner', label: 'Banner Promo', icon: <Megaphone className="w-3.5 h-3.5" aria-hidden="true" /> },
     { id: 'hero', label: 'Topo & 4+1', icon: <Sparkles className="w-3.5 h-3.5" aria-hidden="true" /> },
+    { id: 'tema', label: 'Cores & Marca', icon: <Palette className="w-3.5 h-3.5" aria-hidden="true" /> },
     { id: 'categorias', label: 'Categorias & Lotes', icon: <Layers className="w-3.5 h-3.5" aria-hidden="true" /> },
     { id: 'loja', label: 'Loja Fixa & Agenda', icon: <Calendar className="w-3.5 h-3.5" aria-hidden="true" /> },
     { id: 'comunidade', label: 'VIP & Redes', icon: <Share2 className="w-3.5 h-3.5" aria-hidden="true" /> },
@@ -203,10 +305,10 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
       aria-modal="true"
       aria-labelledby="storefront-editor-title"
     >
-      <div className="bg-[#FFFDF9] border border-[#E2D9C8] rounded-2xl max-w-2xl w-full max-h-[92dvh] flex flex-col overflow-hidden">
-        <div className="flex items-center justify-between gap-4 px-5 py-4 sm:px-6 border-b border-[#E2D9C8] bg-[#FFFDF9] shrink-0">
+      <div className="bg-linho-card border border-[#E2D9C8] rounded-2xl max-w-2xl w-full max-h-[92dvh] flex flex-col overflow-hidden">
+        <div className="flex items-center justify-between gap-4 px-5 py-4 sm:px-6 border-b border-[#E2D9C8] bg-linho-card shrink-0">
           <div>
-            <h3 id="storefront-editor-title" className="font-serif text-xl sm:text-2xl font-bold text-[#3B4A38]">
+            <h3 id="storefront-editor-title" className="font-serif text-xl sm:text-2xl font-bold text-oliva">
               Editar Textos, Promoções &amp; Lotes
             </h3>
             <p className="text-[11px] text-[#666B62]">
@@ -217,14 +319,14 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Fechar editor da loja"
-            className="p-2 rounded-lg text-[#666B62] hover:text-[#293527] hover:bg-[#F7F3EB] cursor-pointer"
+            className="p-2 rounded-lg text-[#666B62] hover:text-oliva-escuro hover:bg-linho cursor-pointer"
           >
             <X className="w-5 h-5" aria-hidden="true" />
           </button>
         </div>
 
         {/* Section Tabs */}
-        <div className="px-5 py-2.5 bg-[#F7F3EB] border-b border-[#E2D9C8] flex items-center gap-1.5 overflow-x-auto shrink-0">
+        <div className="px-5 py-2.5 bg-linho border-b border-[#E2D9C8] flex items-center gap-1.5 overflow-x-auto shrink-0">
           {tabs.map((tab) => {
             const isActive = activeTab === tab.id;
             return (
@@ -234,8 +336,8 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
                 onClick={() => setActiveTab(tab.id)}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                   isActive
-                    ? 'bg-[#3B4A38] text-white'
-                    : 'bg-white border border-[#E2D9C8] text-[#293527] hover:bg-[#EAE2D3]'
+                    ? 'bg-oliva text-white'
+                    : 'bg-white border border-[#E2D9C8] text-oliva-escuro hover:bg-[#EAE2D3]'
                 }`}
               >
                 {tab.icon}
@@ -248,9 +350,9 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
         <form id="storefront-editor-form" onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-4">
           {activeTab === 'banner' && (
             <div className="space-y-4">
-              <label className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-[#F7F3EB] border border-[#C5A059] cursor-pointer">
+              <label className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-linho border border-dourado cursor-pointer">
                 <div>
-                  <p className="text-xs font-bold text-[#293527]">
+                  <p className="text-xs font-bold text-oliva-escuro">
                     Exibir Banner de Promoção no topo da loja
                   </p>
                   <p className="text-[11px] text-[#666B62]">
@@ -266,16 +368,16 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
                       promoBanner: { ...prev.promoBanner, enabled: e.target.checked },
                     }))
                   }
-                  className="w-5 h-5 accent-[#3B4A38] rounded shrink-0"
+                  className="w-5 h-5 accent-oliva rounded shrink-0"
                 />
               </label>
 
               <div>
-                <span className="block text-xs font-semibold text-[#293527] mb-1.5">
+                <span className="block text-xs font-semibold text-oliva-escuro mb-1.5">
                   Arte / Foto do Banner (opcional)
                 </span>
                 <div className="flex flex-wrap items-center gap-3">
-                  <label className="relative inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-dashed border-[#3B4A38] bg-[#F7F3EB] text-[#3B4A38] text-xs font-semibold hover:bg-[#EAE2D3] cursor-pointer">
+                  <label className="relative inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-dashed border-oliva bg-linho text-oliva text-xs font-semibold hover:bg-[#EAE2D3] cursor-pointer">
                     <ImagePlus className="w-4 h-4" aria-hidden="true" />
                     <span>
                       {isProcessingImg
@@ -323,7 +425,7 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label htmlFor="sf-banner-badge" className="block text-xs font-semibold text-[#293527] mb-1">
+                  <label htmlFor="sf-banner-badge" className="block text-xs font-semibold text-oliva-escuro mb-1">
                     Etiqueta / Selo
                   </label>
                   <input
@@ -338,12 +440,12 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
                       }))
                     }
                     placeholder="Ex: MEGA PROMOÇÃO"
-                    className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs text-[#2D312B]"
+                    className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs text-texto"
                   />
                 </div>
 
                 <div>
-                  <label htmlFor="sf-banner-btn" className="block text-xs font-semibold text-[#293527] mb-1">
+                  <label htmlFor="sf-banner-btn" className="block text-xs font-semibold text-oliva-escuro mb-1">
                     Texto do Botão (opcional)
                   </label>
                   <input
@@ -358,13 +460,13 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
                       }))
                     }
                     placeholder="Ex: Ver Peças em Promoção"
-                    className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs text-[#2D312B]"
+                    className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs text-texto"
                   />
                 </div>
               </div>
 
               <div>
-                <label htmlFor="sf-banner-title" className="block text-xs font-semibold text-[#293527] mb-1">
+                <label htmlFor="sf-banner-title" className="block text-xs font-semibold text-oliva-escuro mb-1">
                   Título da Promoção
                 </label>
                 <input
@@ -379,12 +481,12 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
                     }))
                   }
                   placeholder="Ex: Liquidação de Verão · Peças selecionadas com desconto"
-                  className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-sm text-[#2D312B]"
+                  className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-sm text-texto"
                 />
               </div>
 
               <div>
-                <label htmlFor="sf-banner-subtitle" className="block text-xs font-semibold text-[#293527] mb-1">
+                <label htmlFor="sf-banner-subtitle" className="block text-xs font-semibold text-oliva-escuro mb-1">
                   Descrição / Regras da Promoção
                 </label>
                 <textarea
@@ -399,12 +501,12 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
                     }))
                   }
                   placeholder="Ex: Válido enquanto durar o estoque. Chame no WhatsApp para reservar."
-                  className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs text-[#2D312B] resize-none"
+                  className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs text-texto resize-none"
                 />
               </div>
 
               <div>
-                <label htmlFor="sf-banner-target" className="block text-xs font-semibold text-[#293527] mb-1">
+                <label htmlFor="sf-banner-target" className="block text-xs font-semibold text-oliva-escuro mb-1">
                   Para onde o botão do banner leva?
                 </label>
                 <select
@@ -419,7 +521,7 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
                       },
                     }))
                   }
-                  className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs text-[#2D312B]"
+                  className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs text-texto"
                 >
                   {TARGET_OPTIONS.map((opt) => (
                     <option key={opt.id} value={opt.id}>
@@ -434,7 +536,7 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
           {activeTab === 'hero' && (
             <div className="space-y-3.5">
               <div className="p-3.5 rounded-xl bg-[#FBF5F6] border border-[#F4D0D6] space-y-2.5">
-                <p className="text-xs font-bold text-[#293527]">
+                <p className="text-xs font-bold text-oliva-escuro">
                   Faixa de Promoção (ex: &quot;4 peças e leve 1&quot; / Loja do 10)
                 </p>
                 <p className="text-[11px] text-[#666B62]">
@@ -442,7 +544,7 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div>
-                    <label htmlFor="sf-promo-left" className="block text-[11px] font-semibold text-[#293527] mb-1">
+                    <label htmlFor="sf-promo-left" className="block text-[11px] font-semibold text-oliva-escuro mb-1">
                       Texto 1 (ex: Preço inicial)
                     </label>
                     <input
@@ -454,11 +556,11 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
                         setDraft((prev) => ({ ...prev, promoHighlightLeft: e.target.value }))
                       }
                       placeholder="Ex: Peças Únicas a partir de R$ 10,00"
-                      className="w-full px-3 py-2 rounded-lg border border-[#E2D9C8] bg-white text-xs text-[#2D312B]"
+                      className="w-full px-3 py-2 rounded-lg border border-[#E2D9C8] bg-white text-xs text-texto"
                     />
                   </div>
                   <div>
-                    <label htmlFor="sf-promo-right" className="block text-[11px] font-semibold text-[#293527] mb-1">
+                    <label htmlFor="sf-promo-right" className="block text-[11px] font-semibold text-oliva-escuro mb-1">
                       Texto 2 (4 peças e leve 1)
                     </label>
                     <input
@@ -470,7 +572,7 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
                         setDraft((prev) => ({ ...prev, promoHighlightRight: e.target.value }))
                       }
                       placeholder="Ex: Kit 4 Peças = Leve 1 de Brinde"
-                      className="w-full px-3 py-2 rounded-lg border border-[#E2D9C8] bg-white text-xs text-[#2D312B]"
+                      className="w-full px-3 py-2 rounded-lg border border-[#E2D9C8] bg-white text-xs text-texto"
                     />
                   </div>
                 </div>
@@ -478,7 +580,7 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label htmlFor="sf-brand" className="block text-xs font-semibold text-[#293527] mb-1">
+                  <label htmlFor="sf-brand" className="block text-xs font-semibold text-oliva-escuro mb-1">
                     Nome no Menu Superior *
                   </label>
                   <input
@@ -487,11 +589,11 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
                     maxLength={60}
                     value={draft.brandName}
                     onChange={(e) => setDraft((prev) => ({ ...prev, brandName: e.target.value }))}
-                    className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs text-[#2D312B]"
+                    className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs text-texto"
                   />
                 </div>
                 <div>
-                  <label htmlFor="sf-eyebrow" className="block text-xs font-semibold text-[#293527] mb-1">
+                  <label htmlFor="sf-eyebrow" className="block text-xs font-semibold text-oliva-escuro mb-1">
                     Texto acima da localização
                   </label>
                   <input
@@ -500,13 +602,13 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
                     maxLength={100}
                     value={draft.heroEyebrow}
                     onChange={(e) => setDraft((prev) => ({ ...prev, heroEyebrow: e.target.value }))}
-                    className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs text-[#2D312B]"
+                    className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs text-texto"
                   />
                 </div>
               </div>
 
               <div>
-                <label htmlFor="sf-location" className="block text-xs font-semibold text-[#293527] mb-1">
+                <label htmlFor="sf-location" className="block text-xs font-semibold text-oliva-escuro mb-1">
                   Subtítulo ao lado da logo
                 </label>
                 <input
@@ -515,12 +617,12 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
                   maxLength={100}
                   value={draft.heroLocation}
                   onChange={(e) => setDraft((prev) => ({ ...prev, heroLocation: e.target.value }))}
-                  className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs text-[#2D312B]"
+                  className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs text-texto"
                 />
               </div>
 
               <div>
-                <label htmlFor="sf-hero-title" className="block text-xs font-semibold text-[#293527] mb-1">
+                <label htmlFor="sf-hero-title" className="block text-xs font-semibold text-oliva-escuro mb-1">
                   Título Grande da Capa *
                 </label>
                 <input
@@ -529,12 +631,12 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
                   maxLength={160}
                   value={draft.heroTitle}
                   onChange={(e) => setDraft((prev) => ({ ...prev, heroTitle: e.target.value }))}
-                  className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-sm text-[#2D312B]"
+                  className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-sm text-texto"
                 />
               </div>
 
               <div>
-                <label htmlFor="sf-hero-sub" className="block text-xs font-semibold text-[#293527] mb-1">
+                <label htmlFor="sf-hero-sub" className="block text-xs font-semibold text-oliva-escuro mb-1">
                   Descrição da Capa
                 </label>
                 <textarea
@@ -543,7 +645,7 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
                   maxLength={400}
                   value={draft.heroSubtitle}
                   onChange={(e) => setDraft((prev) => ({ ...prev, heroSubtitle: e.target.value }))}
-                  className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs text-[#2D312B] resize-none"
+                  className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs text-texto resize-none"
                 />
               </div>
             </div>
@@ -551,8 +653,8 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
 
           {activeTab === 'categorias' && (
             <div className="space-y-3.5">
-              <div className="p-3.5 rounded-xl bg-[#F7F3EB] border border-[#C5A059] space-y-2.5">
-                <p className="text-xs font-bold text-[#293527]">
+              <div className="p-3.5 rounded-xl bg-linho border border-dourado space-y-2.5">
+                <p className="text-xs font-bold text-oliva-escuro">
                   Título da 1ª Aba &amp; Vitrine (Novidades da Semana)
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -565,7 +667,7 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
                     }
                     placeholder="Subtítulo acima (ex: Somente disponíveis)"
                     aria-label="Subtítulo da Vitrine"
-                    className="w-full px-3 py-2 rounded-lg border border-[#E2D9C8] bg-white text-xs text-[#2D312B]"
+                    className="w-full px-3 py-2 rounded-lg border border-[#E2D9C8] bg-white text-xs text-texto"
                   />
                   <input
                     type="text"
@@ -576,13 +678,13 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
                     }
                     placeholder="Ex: Novidades da Semana"
                     aria-label="Título da Vitrine"
-                    className="w-full px-3 py-2 rounded-lg border border-[#E2D9C8] bg-white text-xs text-[#2D312B]"
+                    className="w-full px-3 py-2 rounded-lg border border-[#E2D9C8] bg-white text-xs text-texto"
                   />
                 </div>
               </div>
 
-              <div className="p-3.5 rounded-xl bg-[#F7F3EB] border border-[#E2D9C8] space-y-2.5">
-                <p className="text-xs font-bold text-[#293527]">Título da Seção Achadinhos Raros</p>
+              <div className="p-3.5 rounded-xl bg-linho border border-[#E2D9C8] space-y-2.5">
+                <p className="text-xs font-bold text-oliva-escuro">Título da Seção Achadinhos Raros</p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <input
                     type="text"
@@ -593,7 +695,7 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
                     }
                     placeholder="Subtítulo acima"
                     aria-label="Subtítulo Achadinhos"
-                    className="w-full px-3 py-2 rounded-lg border border-[#E2D9C8] bg-white text-xs text-[#2D312B]"
+                    className="w-full px-3 py-2 rounded-lg border border-[#E2D9C8] bg-white text-xs text-texto"
                   />
                   <input
                     type="text"
@@ -604,7 +706,7 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
                     }
                     placeholder="Título da seção"
                     aria-label="Título Achadinhos"
-                    className="w-full px-3 py-2 rounded-lg border border-[#E2D9C8] bg-white text-xs text-[#2D312B]"
+                    className="w-full px-3 py-2 rounded-lg border border-[#E2D9C8] bg-white text-xs text-texto"
                   />
                 </div>
               </div>
@@ -612,10 +714,10 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
               {categoryRows.map(({ key, heading }) => {
                 const card = draft[key];
                 return (
-                  <div key={key} className="p-3.5 rounded-xl bg-[#F7F3EB] border border-[#E2D9C8] space-y-2">
+                  <div key={key} className="p-3.5 rounded-xl bg-linho border border-[#E2D9C8] space-y-2">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-[#293527]">{heading}</span>
-                      <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#3B4A38] cursor-pointer">
+                      <span className="text-xs font-bold text-oliva-escuro">{heading}</span>
+                      <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-oliva cursor-pointer">
                         <input
                           type="checkbox"
                           checked={card.visible}
@@ -625,7 +727,7 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
                               [key]: { ...prev[key], visible: e.target.checked },
                             }))
                           }
-                          className="w-4 h-4 accent-[#3B4A38]"
+                          className="w-4 h-4 accent-oliva"
                         />
                         <span>Mostrar card</span>
                       </label>
@@ -641,7 +743,7 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
                         }))
                       }
                       placeholder="Título do card"
-                      className="w-full px-3 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs font-semibold text-[#2D312B]"
+                      className="w-full px-3 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs font-semibold text-texto"
                     />
                     <input
                       type="text"
@@ -654,7 +756,7 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
                         }))
                       }
                       placeholder="Descrição curta do card"
-                      className="w-full px-3 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs text-[#2D312B]"
+                      className="w-full px-3 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs text-texto"
                     />
                   </div>
                 );
@@ -664,9 +766,9 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
 
           {activeTab === 'loja' && (
             <div className="space-y-3.5">
-              <label className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-[#F7F3EB] border border-[#C5A059] cursor-pointer">
+              <label className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-linho border border-dourado cursor-pointer">
                 <div>
-                  <p className="text-xs font-bold text-[#293527]">
+                  <p className="text-xs font-bold text-oliva-escuro">
                     Exibir seção Loja Fixa &amp; Agenda de Atendimento
                   </p>
                   <p className="text-[11px] text-[#666B62]">
@@ -682,13 +784,13 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
                       fixedStore: { ...prev.fixedStore, enabled: e.target.checked },
                     }))
                   }
-                  className="w-5 h-5 accent-[#3B4A38] rounded shrink-0"
+                  className="w-5 h-5 accent-oliva rounded shrink-0"
                 />
               </label>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label htmlFor="sf-fs-eye" className="block text-xs font-semibold text-[#293527] mb-1">
+                  <label htmlFor="sf-fs-eye" className="block text-xs font-semibold text-oliva-escuro mb-1">
                     Etiqueta da Seção
                   </label>
                   <input
@@ -702,11 +804,11 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
                         fixedStore: { ...prev.fixedStore, eyebrow: e.target.value },
                       }))
                     }
-                    className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs text-[#2D312B]"
+                    className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs text-texto"
                   />
                 </div>
                 <div>
-                  <label htmlFor="sf-fs-title" className="block text-xs font-semibold text-[#293527] mb-1">
+                  <label htmlFor="sf-fs-title" className="block text-xs font-semibold text-oliva-escuro mb-1">
                     Título Principal
                   </label>
                   <input
@@ -720,13 +822,13 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
                         fixedStore: { ...prev.fixedStore, title: e.target.value },
                       }))
                     }
-                    className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs text-[#2D312B]"
+                    className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs text-texto"
                   />
                 </div>
               </div>
 
               <div>
-                <label htmlFor="sf-fs-addr-lbl" className="block text-xs font-semibold text-[#293527] mb-1">
+                <label htmlFor="sf-fs-addr-lbl" className="block text-xs font-semibold text-oliva-escuro mb-1">
                   Título do Endereço Fixo
                 </label>
                 <input
@@ -740,12 +842,12 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
                       fixedStore: { ...prev.fixedStore, addressLabel: e.target.value },
                     }))
                   }
-                  className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs text-[#2D312B]"
+                  className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs text-texto"
                 />
               </div>
 
               <div>
-                <label htmlFor="sf-fs-addr" className="block text-xs font-semibold text-[#293527] mb-1">
+                <label htmlFor="sf-fs-addr" className="block text-xs font-semibold text-oliva-escuro mb-1">
                   Endereço Fixo da Loja (ou instrução de envio após confirmar)
                 </label>
                 <textarea
@@ -760,12 +862,12 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
                     }))
                   }
                   placeholder="Ex: Rua Exemplo, 123 - Bairro, Rio de Janeiro (atendimento somente com hora marcada)"
-                  className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs text-[#2D312B] resize-none"
+                  className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs text-texto resize-none"
                 />
               </div>
 
               <div>
-                <label htmlFor="sf-fs-hours" className="block text-xs font-semibold text-[#293527] mb-1">
+                <label htmlFor="sf-fs-hours" className="block text-xs font-semibold text-oliva-escuro mb-1">
                   Resumo de Dias e Horários
                 </label>
                 <input
@@ -779,12 +881,12 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
                       fixedStore: { ...prev.fixedStore, hoursSummary: e.target.value },
                     }))
                   }
-                  className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs text-[#2D312B]"
+                  className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs text-texto"
                 />
               </div>
 
               <div>
-                <label htmlFor="sf-fs-slots" className="block text-xs font-semibold text-[#293527] mb-1">
+                <label htmlFor="sf-fs-slots" className="block text-xs font-semibold text-oliva-escuro mb-1">
                   Horários Disponíveis no Calendário (formato HH:MM separados por vírgula, máx. 16)
                 </label>
                 <input
@@ -793,7 +895,7 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
                   value={slotsText}
                   onChange={(e) => setSlotsText(e.target.value)}
                   placeholder="09:00, 10:00, 11:00, 13:00, 14:00, 15:00, 16:00, 17:00"
-                  className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs text-[#2D312B] font-mono"
+                  className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs text-texto font-mono"
                 />
               </div>
 
@@ -831,7 +933,7 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
                         fixedStore: { ...prev.fixedStore, commitmentPolicy: e.target.value },
                       }))
                     }
-                    className="w-full px-3 py-2 rounded-lg border border-[#FCA5A5] bg-white text-xs text-[#2D312B] resize-y"
+                    className="w-full px-3 py-2 rounded-lg border border-[#FCA5A5] bg-white text-xs text-texto resize-y"
                   />
                 </div>
               </div>
@@ -840,9 +942,9 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
 
           {activeTab === 'comunidade' && (
             <div className="space-y-3.5">
-              <label className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-[#F7F3EB] border border-[#C5A059] cursor-pointer">
+              <label className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-linho border border-dourado cursor-pointer">
                 <div>
-                  <p className="text-xs font-bold text-[#293527]">
+                  <p className="text-xs font-bold text-oliva-escuro">
                     Exibir seção Grupo VIP WhatsApp, Facebook &amp; Push
                   </p>
                   <p className="text-[11px] text-[#666B62]">
@@ -858,13 +960,13 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
                       community: { ...prev.community, enabled: e.target.checked },
                     }))
                   }
-                  className="w-5 h-5 accent-[#3B4A38] rounded shrink-0"
+                  className="w-5 h-5 accent-oliva rounded shrink-0"
                 />
               </label>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label htmlFor="sf-com-eye" className="block text-xs font-semibold text-[#293527] mb-1">
+                  <label htmlFor="sf-com-eye" className="block text-xs font-semibold text-oliva-escuro mb-1">
                     Etiqueta acima do título
                   </label>
                   <input
@@ -878,11 +980,11 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
                         community: { ...prev.community, eyebrow: e.target.value },
                       }))
                     }
-                    className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs text-[#2D312B]"
+                    className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs text-texto"
                   />
                 </div>
                 <div>
-                  <label htmlFor="sf-com-title" className="block text-xs font-semibold text-[#293527] mb-1">
+                  <label htmlFor="sf-com-title" className="block text-xs font-semibold text-oliva-escuro mb-1">
                     Título da Seção VIP
                   </label>
                   <input
@@ -896,7 +998,7 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
                         community: { ...prev.community, title: e.target.value },
                       }))
                     }
-                    className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs text-[#2D312B]"
+                    className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs text-texto"
                   />
                 </div>
               </div>
@@ -904,7 +1006,7 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
               <div className="p-3.5 rounded-xl bg-[#F0FDF4] border border-[#BBF7D0] space-y-2.5">
                 <p className="text-xs font-bold text-[#166534]">Grupo do WhatsApp VIP</p>
                 <div>
-                  <label htmlFor="sf-com-wa-title" className="block text-[11px] font-semibold text-[#293527] mb-1">
+                  <label htmlFor="sf-com-wa-title" className="block text-[11px] font-semibold text-oliva-escuro mb-1">
                     Título do Cartão WhatsApp VIP
                   </label>
                   <input
@@ -918,11 +1020,11 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
                         community: { ...prev.community, whatsappGroupTitle: e.target.value },
                       }))
                     }
-                    className="w-full px-3 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs text-[#2D312B]"
+                    className="w-full px-3 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs text-texto"
                   />
                 </div>
                 <div>
-                  <label htmlFor="sf-com-wa-url" className="block text-[11px] font-semibold text-[#293527] mb-1">
+                  <label htmlFor="sf-com-wa-url" className="block text-[11px] font-semibold text-oliva-escuro mb-1">
                     Link do Grupo WhatsApp VIP (https://...)
                   </label>
                   <input
@@ -937,11 +1039,11 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
                       }))
                     }
                     placeholder="https://chat.whatsapp.com/..."
-                    className="w-full px-3 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs text-[#2D312B] font-mono"
+                    className="w-full px-3 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs text-texto font-mono"
                   />
                 </div>
                 <div>
-                  <label htmlFor="sf-com-wa-desc" className="block text-[11px] font-semibold text-[#293527] mb-1">
+                  <label htmlFor="sf-com-wa-desc" className="block text-[11px] font-semibold text-oliva-escuro mb-1">
                     Descrição do Grupo VIP
                   </label>
                   <textarea
@@ -955,7 +1057,7 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
                         community: { ...prev.community, whatsappGroupDesc: e.target.value },
                       }))
                     }
-                    className="w-full px-3 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs text-[#2D312B] resize-none"
+                    className="w-full px-3 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs text-texto resize-none"
                   />
                 </div>
               </div>
@@ -963,7 +1065,7 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
               <div className="p-3.5 rounded-xl bg-[#EFF6FF] border border-[#BFDBFE] space-y-2.5">
                 <p className="text-xs font-bold text-[#1D4ED8]">Página no Facebook · Denise Jesus Brechó DJ</p>
                 <div>
-                  <label htmlFor="sf-com-fb-title" className="block text-[11px] font-semibold text-[#293527] mb-1">
+                  <label htmlFor="sf-com-fb-title" className="block text-[11px] font-semibold text-oliva-escuro mb-1">
                     Título do Cartão Facebook
                   </label>
                   <input
@@ -977,11 +1079,11 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
                         community: { ...prev.community, facebookPageTitle: e.target.value },
                       }))
                     }
-                    className="w-full px-3 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs text-[#2D312B]"
+                    className="w-full px-3 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs text-texto"
                   />
                 </div>
                 <div>
-                  <label htmlFor="sf-com-fb-url" className="block text-[11px] font-semibold text-[#293527] mb-1">
+                  <label htmlFor="sf-com-fb-url" className="block text-[11px] font-semibold text-oliva-escuro mb-1">
                     Link da Página no Facebook (https://...)
                   </label>
                   <input
@@ -996,11 +1098,11 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
                       }))
                     }
                     placeholder="https://www.facebook.com/share/..."
-                    className="w-full px-3 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs text-[#2D312B] font-mono"
+                    className="w-full px-3 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs text-texto font-mono"
                   />
                 </div>
                 <div>
-                  <label htmlFor="sf-com-fb-desc" className="block text-[11px] font-semibold text-[#293527] mb-1">
+                  <label htmlFor="sf-com-fb-desc" className="block text-[11px] font-semibold text-oliva-escuro mb-1">
                     Descrição da Página no Facebook
                   </label>
                   <textarea
@@ -1014,15 +1116,15 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
                         community: { ...prev.community, facebookPageDesc: e.target.value },
                       }))
                     }
-                    className="w-full px-3 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs text-[#2D312B] resize-none"
+                    className="w-full px-3 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs text-texto resize-none"
                   />
                 </div>
               </div>
 
-              <div className="p-3.5 rounded-xl bg-[#F7F3EB] border border-[#E2D9C8] space-y-2.5">
-                <p className="text-xs font-bold text-[#3B4A38]">Cartão de Notificações Push</p>
+              <div className="p-3.5 rounded-xl bg-linho border border-[#E2D9C8] space-y-2.5">
+                <p className="text-xs font-bold text-oliva">Cartão de Notificações Push</p>
                 <div>
-                  <label htmlFor="sf-com-push-title" className="block text-[11px] font-semibold text-[#293527] mb-1">
+                  <label htmlFor="sf-com-push-title" className="block text-[11px] font-semibold text-oliva-escuro mb-1">
                     Título das Notificações
                   </label>
                   <input
@@ -1036,11 +1138,11 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
                         community: { ...prev.community, pushTitle: e.target.value },
                       }))
                     }
-                    className="w-full px-3 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs text-[#2D312B]"
+                    className="w-full px-3 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs text-texto"
                   />
                 </div>
                 <div>
-                  <label htmlFor="sf-com-push-desc" className="block text-[11px] font-semibold text-[#293527] mb-1">
+                  <label htmlFor="sf-com-push-desc" className="block text-[11px] font-semibold text-oliva-escuro mb-1">
                     Descrição das Notificações
                   </label>
                   <textarea
@@ -1054,7 +1156,7 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
                         community: { ...prev.community, pushDesc: e.target.value },
                       }))
                     }
-                    className="w-full px-3 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs text-[#2D312B] resize-none"
+                    className="w-full px-3 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs text-texto resize-none"
                   />
                 </div>
               </div>
@@ -1065,7 +1167,7 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
             <div className="space-y-3.5">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label htmlFor="sf-info-eye" className="block text-xs font-semibold text-[#293527] mb-1">
+                  <label htmlFor="sf-info-eye" className="block text-xs font-semibold text-oliva-escuro mb-1">
                     Etiqueta da Seção
                   </label>
                   <input
@@ -1079,11 +1181,11 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
                         infoSection: { ...prev.infoSection, eyebrow: e.target.value },
                       }))
                     }
-                    className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs text-[#2D312B]"
+                    className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs text-texto"
                   />
                 </div>
                 <div>
-                  <label htmlFor="sf-info-title" className="block text-xs font-semibold text-[#293527] mb-1">
+                  <label htmlFor="sf-info-title" className="block text-xs font-semibold text-oliva-escuro mb-1">
                     Título da Seção
                   </label>
                   <input
@@ -1097,7 +1199,7 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
                         infoSection: { ...prev.infoSection, title: e.target.value },
                       }))
                     }
-                    className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs text-[#2D312B]"
+                    className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs text-texto"
                   />
                 </div>
               </div>
@@ -1110,8 +1212,8 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
                   { t: 'card4Title', b: 'card4Text', label: 'Quadro 4 (Varejo, Kits & Lotes)' },
                 ] as const
               ).map(({ t, b, label }) => (
-                <div key={t} className="p-3 rounded-xl bg-[#F7F3EB] border border-[#E2D9C8] space-y-2">
-                  <span className="block text-[11px] font-bold text-[#3B4A38]">{label}</span>
+                <div key={t} className="p-3 rounded-xl bg-linho border border-[#E2D9C8] space-y-2">
+                  <span className="block text-[11px] font-bold text-oliva">{label}</span>
                   <input
                     type="text"
                     maxLength={80}
@@ -1122,7 +1224,7 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
                         infoSection: { ...prev.infoSection, [t]: e.target.value },
                       }))
                     }
-                    className="w-full px-3 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs font-semibold text-[#2D312B]"
+                    className="w-full px-3 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs font-semibold text-texto"
                   />
                   <textarea
                     rows={2}
@@ -1134,10 +1236,240 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
                         infoSection: { ...prev.infoSection, [b]: e.target.value },
                       }))
                     }
-                    className="w-full px-3 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs text-[#2D312B] resize-none"
+                    className="w-full px-3 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs text-texto resize-none"
                   />
                 </div>
               ))}
+            </div>
+          )}
+
+          {activeTab === 'tema' && (
+            <div className="space-y-5">
+              {/* Business Mode Quick Presets */}
+              <div className="p-3.5 rounded-xl bg-linho border border-[#E2D9C8] space-y-2.5">
+                <div className="flex items-center gap-2 text-oliva-escuro">
+                  <Store className="w-4 h-4 text-oliva shrink-0" aria-hidden="true" />
+                  <span className="text-xs font-bold">Modelo Rápido de Textos</span>
+                </div>
+                <p className="text-[11px] text-[#666B62] leading-relaxed">
+                  Adapte os títulos da vitrine para o seu tipo de negócio com 1 toque — suas fotos e peças cadastradas nunca são apagadas. Depois você pode editar qualquer texto à vontade e salvar.
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => applyBusinessPreset('brecho')}
+                    className="px-3 py-2.5 rounded-xl border border-oliva/40 bg-white text-left hover:bg-[#EAE2D3] transition-colors cursor-pointer"
+                  >
+                    <span className="block text-xs font-bold text-oliva">Brechó / Moda Sustentável</span>
+                    <span className="block text-[10px] text-[#666B62]">
+                      Garimpos, Loja do 10, Kit 4+1, Achadinhos Raros
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyBusinessPreset('loja-roupa')}
+                    className="px-3 py-2.5 rounded-xl border border-oliva/40 bg-white text-left hover:bg-[#EAE2D3] transition-colors cursor-pointer"
+                  >
+                    <span className="block text-xs font-bold text-oliva">Loja de Roupa Tradicional</span>
+                    <span className="block text-[10px] text-[#666B62]">
+                      Coleção, Lançamentos, Plus Size, Estoque por Tamanho
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Theme Color Presets */}
+              <div className="space-y-2.5">
+                <span className="block text-xs font-bold text-oliva-escuro">
+                  Paleta de Cores da Loja
+                </span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {THEME_PRESETS.map((preset) => {
+                    const isSelected =
+                      activeTheme.primary === preset.theme.primary &&
+                      activeTheme.background === preset.theme.background &&
+                      activeTheme.accent === preset.theme.accent;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => applyThemePreset(preset.theme)}
+                        className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-left transition-colors cursor-pointer ${
+                          isSelected
+                            ? 'border-oliva bg-linho ring-2 ring-dourado/50'
+                            : 'border-[#E2D9C8] bg-white hover:bg-linho'
+                        }`}
+                      >
+                        <span className="text-xs font-semibold text-texto truncate">{preset.label}</span>
+                        <span className="flex items-center gap-1 shrink-0" aria-hidden="true">
+                          <span className="w-4 h-4 rounded-full border border-black/10" style={{ backgroundColor: preset.theme.primary }} />
+                          <span className="w-4 h-4 rounded-full border border-black/10" style={{ backgroundColor: preset.theme.accent }} />
+                          <span className="w-4 h-4 rounded-full border border-black/10" style={{ backgroundColor: preset.theme.background }} />
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Custom Color Pickers */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                {(
+                  [
+                    { key: 'primary', label: 'Cor Principal' },
+                    { key: 'primaryDark', label: 'Cor Escura' },
+                    { key: 'accent', label: 'Destaque / Ouro' },
+                    { key: 'background', label: 'Fundo da Página' },
+                    { key: 'surface', label: 'Fundo dos Cards' },
+                    { key: 'text', label: 'Cor do Texto' },
+                  ] as const
+                ).map(({ key, label }) => (
+                  <label
+                    key={key}
+                    className="flex items-center gap-2.5 p-2 rounded-xl border border-[#E2D9C8] bg-white cursor-pointer"
+                  >
+                    <input
+                      type="color"
+                      value={activeTheme[key]}
+                      onChange={(e) => updateThemeField(key, e.target.value)}
+                      className="w-8 h-8 rounded-lg border-0 bg-transparent cursor-pointer shrink-0"
+                    />
+                    <span className="min-w-0">
+                      <span className="block text-[11px] font-semibold text-texto truncate">{label}</span>
+                      <span className="block text-[10px] text-[#666B62] uppercase tabular-nums">
+                        {activeTheme[key]}
+                      </span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => applyThemePreset(DEFAULT_THEME_CONFIG)}
+                  className="text-[11px] font-semibold text-oliva underline cursor-pointer"
+                >
+                  Voltar para cores padrão (Oliva &amp; Dourado)
+                </button>
+              </div>
+
+              {/* Store Contact & Default Texts */}
+              <div className="p-3.5 rounded-xl bg-linho border border-[#E2D9C8] space-y-3">
+                <span className="block text-xs font-bold text-oliva-escuro">
+                  Contato da Loja &amp; Textos Padrão
+                </span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label htmlFor="sf-wa-number" className="block text-[11px] font-semibold text-oliva-escuro mb-1">
+                      WhatsApp (só números, com 55 + DDD)
+                    </label>
+                    <input
+                      id="sf-wa-number"
+                      type="tel"
+                      maxLength={20}
+                      value={activeContact.whatsappNumber}
+                      onChange={(e) =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          contact: {
+                            ...activeContact,
+                            whatsappNumber: e.target.value.replace(/\D+/g, ''),
+                          },
+                        }))
+                      }
+                      placeholder="5521966713263"
+                      className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs text-texto tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="sf-wa-display" className="block text-[11px] font-semibold text-oliva-escuro mb-1">
+                      Telefone exibido no site
+                    </label>
+                    <input
+                      id="sf-wa-display"
+                      type="text"
+                      maxLength={30}
+                      value={activeContact.whatsappDisplay}
+                      onChange={(e) =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          contact: { ...activeContact, whatsappDisplay: e.target.value },
+                        }))
+                      }
+                      placeholder="(21) 96671-3263"
+                      className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs text-texto"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label htmlFor="sf-ig" className="block text-[11px] font-semibold text-oliva-escuro mb-1">
+                    Instagram (opcional, ex: @sualoja)
+                  </label>
+                  <input
+                    id="sf-ig"
+                    type="text"
+                    maxLength={60}
+                    value={activeContact.instagramHandle || ''}
+                    onChange={(e) =>
+                      setDraft((prev) => ({
+                        ...prev,
+                        contact: { ...activeContact, instagramHandle: e.target.value },
+                      }))
+                    }
+                    placeholder="@sualoja"
+                    className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs text-texto"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="sf-fallback-desc" className="block text-[11px] font-semibold text-oliva-escuro mb-1">
+                    Descrição padrão (quando a peça não tem descrição)
+                  </label>
+                  <input
+                    id="sf-fallback-desc"
+                    type="text"
+                    maxLength={180}
+                    value={draft.productFallbackDesc ?? DEFAULT_STOREFRONT_CONFIG.productFallbackDesc ?? ''}
+                    onChange={(e) =>
+                      setDraft((prev) => ({ ...prev, productFallbackDesc: e.target.value }))
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs text-texto"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="sf-avail-note" className="block text-[11px] font-semibold text-oliva-escuro mb-1">
+                    Aviso curto dentro de cada produto (promoção / retirada / troca)
+                  </label>
+                  <input
+                    id="sf-avail-note"
+                    type="text"
+                    maxLength={180}
+                    value={draft.availabilityNote ?? DEFAULT_STOREFRONT_CONFIG.availabilityNote ?? ''}
+                    onChange={(e) =>
+                      setDraft((prev) => ({ ...prev, availabilityNote: e.target.value }))
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs text-texto"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="sf-footer-note" className="block text-[11px] font-semibold text-oliva-escuro mb-1">
+                    Frase do rodapé do site
+                  </label>
+                  <input
+                    id="sf-footer-note"
+                    type="text"
+                    maxLength={180}
+                    value={activeContact.footerNote || ''}
+                    onChange={(e) =>
+                      setDraft((prev) => ({
+                        ...prev,
+                        contact: { ...activeContact, footerNote: e.target.value },
+                      }))
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs text-texto"
+                  />
+                </div>
+              </div>
             </div>
           )}
 
@@ -1148,11 +1480,11 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
           )}
         </form>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 sm:px-6 border-t border-[#E2D9C8] bg-[#FFFDF9] shrink-0">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 sm:px-6 border-t border-[#E2D9C8] bg-linho-card shrink-0">
           <button
             type="button"
             onClick={handleResetDefaults}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#E2D9C8] text-[#666B62] text-xs font-semibold hover:bg-[#F7F3EB] cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#E2D9C8] text-[#666B62] text-xs font-semibold hover:bg-linho cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Restaurar Padrão</span>
@@ -1162,7 +1494,7 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl bg-[#EAE2D3] text-[#2D312B] text-xs font-semibold hover:bg-[#E2D9C8] cursor-pointer"
+              className="px-4 py-2 rounded-xl bg-[#EAE2D3] text-texto text-xs font-semibold hover:bg-[#E2D9C8] cursor-pointer"
             >
               Cancelar
             </button>
@@ -1170,7 +1502,7 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
               type="submit"
               form="storefront-editor-form"
               disabled={isSaving || isProcessingImg}
-              className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-[#3B4A38] text-white text-xs font-semibold hover:bg-[#293527] disabled:opacity-60 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-oliva text-white text-xs font-semibold hover:bg-oliva-escuro disabled:opacity-60 cursor-pointer"
             >
               <Save className="w-3.5 h-3.5" aria-hidden="true" />
               <span>{isSaving ? 'Salvando...' : 'Salvar Alterações no Site'}</span>

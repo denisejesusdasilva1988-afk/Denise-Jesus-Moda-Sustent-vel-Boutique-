@@ -30,6 +30,11 @@ export interface PecaPart {
   sold: boolean;
 }
 
+export interface SizeStockItem {
+  size: string;
+  qty: number;
+}
+
 export interface Peca {
   id: string;
   title: string;
@@ -45,6 +50,7 @@ export interface Peca {
   media: MediaItem[];
   extraMediaCount?: number;
   parts?: PecaPart[];
+  stockBySize?: SizeStockItem[];
   ownerId: string;
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
@@ -175,6 +181,87 @@ export interface Comunicado {
   createdAt?: Timestamp | null;
 }
 
+export interface StorefrontThemeConfig {
+  primary: string;
+  primaryDark: string;
+  accent: string;
+  background: string;
+  surface: string;
+  text: string;
+}
+
+export const DEFAULT_THEME_CONFIG: StorefrontThemeConfig = {
+  primary: '#3B4A38',
+  primaryDark: '#293527',
+  accent: '#C5A059',
+  background: '#F7F3EB',
+  surface: '#FFFDF9',
+  text: '#2D312B',
+};
+
+export const THEME_PRESETS: { id: string; label: string; theme: StorefrontThemeConfig }[] = [
+  {
+    id: 'oliva-dourado',
+    label: 'Oliva & Dourado (Padrão)',
+    theme: { ...DEFAULT_THEME_CONFIG },
+  },
+  {
+    id: 'terracota-areia',
+    label: 'Terracota & Areia',
+    theme: {
+      primary: '#8B4A32',
+      primaryDark: '#5E2F1E',
+      accent: '#C99A5B',
+      background: '#FAF4EE',
+      surface: '#FFFDFB',
+      text: '#332622',
+    },
+  },
+  {
+    id: 'preto-champagne',
+    label: 'Preto & Champagne',
+    theme: {
+      primary: '#232326',
+      primaryDark: '#111113',
+      accent: '#C6A35F',
+      background: '#F7F6F3',
+      surface: '#FFFFFF',
+      text: '#1E1E21',
+    },
+  },
+  {
+    id: 'marsala-creme',
+    label: 'Marsala & Creme',
+    theme: {
+      primary: '#6E2A3C',
+      primaryDark: '#4B1926',
+      accent: '#D1A66B',
+      background: '#FBF5F3',
+      surface: '#FFFDFD',
+      text: '#332428',
+    },
+  },
+  {
+    id: 'marinho-linho',
+    label: 'Azul Marinho & Linho',
+    theme: {
+      primary: '#233B5D',
+      primaryDark: '#162740',
+      accent: '#C5A059',
+      background: '#F4F6F9',
+      surface: '#FFFFFF',
+      text: '#1F2937',
+    },
+  },
+];
+
+export interface StorefrontContactConfig {
+  whatsappNumber: string;
+  whatsappDisplay: string;
+  instagramHandle?: string;
+  footerNote?: string;
+}
+
 export interface StorefrontConfig {
   brandName: string;
   heroEyebrow: string;
@@ -197,6 +284,10 @@ export interface StorefrontConfig {
   infoSection: StorefrontInfoSectionConfig;
   fixedStore: StorefrontFixedStoreConfig;
   community: StorefrontCommunityConfig;
+  theme?: StorefrontThemeConfig;
+  contact?: StorefrontContactConfig;
+  productFallbackDesc?: string;
+  availabilityNote?: string;
 }
 
 export const DEFAULT_STOREFRONT_CONFIG: StorefrontConfig = {
@@ -296,6 +387,15 @@ export const DEFAULT_STOREFRONT_CONFIG: StorefrontConfig = {
     pushDesc:
       'Ative os avisos no celular ou computador para receber notificações das Novidades da Semana e comunicados da Denise Jesus.',
   },
+  theme: { ...DEFAULT_THEME_CONFIG },
+  contact: {
+    whatsappNumber: '5521966713263',
+    whatsappDisplay: '(21) 96671-3263',
+    instagramHandle: '',
+    footerNote: 'Curadoria feminina no Rio de Janeiro · Retirada combinada e envio para todo o Brasil.',
+  },
+  productFallbackDesc: 'Peça selecionada, higienizada e pronta para você.',
+  availabilityNote: 'Kit 4 Peças = Leve 1 de Brinde · Retirada em Madureira ou envio para todo Brasil.',
 };
 
 export interface LojaConfig {
@@ -420,6 +520,9 @@ export const SCHEMA_LIMITS = {
   COMUNICADO_TITLE_MAX: 120,
   COMUNICADO_BODY_MAX: 320,
   COMUNICADO_HASH_MAX: 40,
+  STOCK_BY_SIZE_MAX: 16,
+  STOCK_SIZE_LABEL_MAX: 20,
+  STOCK_QTY_MAX: 9999,
   ALLOWED_CATEGORIES: [
     'achadinhos',
     'moda-sustentavel',
@@ -433,6 +536,28 @@ export const SCHEMA_LIMITS = {
     'fardos',
   ] as const,
 };
+
+export const SIZE_PRESETS = [
+  'PP',
+  'P',
+  'M',
+  'G',
+  'GG',
+  'XG',
+  'G1 (Plus)',
+  'G2 (Plus)',
+  'G3 (Plus)',
+  '34',
+  '36',
+  '38',
+  '40',
+  '42',
+  '44',
+  '46',
+  '48',
+  '50',
+  'Único',
+] as const;
 
 export const PART_PRESET_SUGGESTIONS = [
   'Parte de cima',

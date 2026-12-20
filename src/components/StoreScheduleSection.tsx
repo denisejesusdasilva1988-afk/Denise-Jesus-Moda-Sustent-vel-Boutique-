@@ -25,6 +25,8 @@ interface StoreScheduleSectionProps {
   slotsMap: Record<string, AgendaSlot>;
   isAdminMode: boolean;
   pendingCount: number;
+  whatsappNumber?: string;
+  storeName?: string;
   onOpenStoreEditor: () => void;
   onOpenAgendaAdmin: () => void;
   onSubmitBooking: (payload: {
@@ -73,6 +75,8 @@ export const StoreScheduleSection: React.FC<StoreScheduleSectionProps> = ({
   slotsMap,
   isAdminMode,
   pendingCount,
+  whatsappNumber = STORE_INFO.whatsappNumber,
+  storeName,
   onOpenStoreEditor,
   onOpenAgendaAdmin,
   onSubmitBooking,
@@ -213,16 +217,22 @@ export const StoreScheduleSection: React.FC<StoreScheduleSectionProps> = ({
     }
   };
 
+  const brandLabel = (storeName || STORE_INFO.brandName).trim();
+  const isDeniseBrand = brandLabel.toLowerCase().includes('denise');
   const directWhatsLink = buildWhatsAppLink(
-    STORE_INFO.whatsappNumber,
-    `Olá Denise! Gostaria de verificar disponibilidade de dia e horário para visitar a Loja Fixa do Brechó (${fixedStore.commitmentHeadline}).`,
+    whatsappNumber,
+    isDeniseBrand
+      ? `Olá Denise! Gostaria de verificar disponibilidade de dia e horário para visitar a Loja Fixa do Brechó (${fixedStore.commitmentHeadline}).`
+      : `Olá! Gostaria de verificar disponibilidade de dia e horário para visitar a *${brandLabel}* (${fixedStore.commitmentHeadline}).`,
   );
 
   const submittedWhatsLink = submittedBooking
     ? buildWhatsAppLink(
-        STORE_INFO.whatsappNumber,
+        whatsappNumber,
         [
-          'Olá Denise! Acabei de solicitar um agendamento na Loja Fixa do Brechó:',
+          isDeniseBrand
+            ? 'Olá Denise! Acabei de solicitar um agendamento na Loja Fixa do Brechó:'
+            : `Olá! Acabei de solicitar um agendamento na *${brandLabel}*:`,
           `📅 Data: ${formatDateBr(submittedBooking.date)}`,
           `⏰ Horário: ${submittedBooking.time}`,
           `👤 Nome: ${submittedBooking.clientName}`,
@@ -244,7 +254,7 @@ export const StoreScheduleSection: React.FC<StoreScheduleSectionProps> = ({
   return (
     <section
       id="loja-fisica"
-      className={`mt-12 bg-[#FFFDF9] border border-[#E2D9C8] rounded-2xl p-5 sm:p-8 ${
+      className={`mt-12 bg-linho-card border border-[#E2D9C8] rounded-2xl p-5 sm:p-8 ${
         !fixedStore.enabled ? 'opacity-65 border-dashed' : ''
       }`}
     >
@@ -252,11 +262,11 @@ export const StoreScheduleSection: React.FC<StoreScheduleSectionProps> = ({
       <div className="flex flex-wrap items-start justify-between gap-4 mb-6">
         <div className="max-w-2xl">
           {fixedStore.eyebrow.trim() && (
-            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#3B4A38] mb-1.5">
+            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-oliva mb-1.5">
               {fixedStore.eyebrow}
             </p>
           )}
-          <h2 className="font-serif text-2xl sm:text-3xl font-bold text-[#293527] text-balance">
+          <h2 className="font-serif text-2xl sm:text-3xl font-bold text-oliva-escuro text-balance">
             {fixedStore.title || 'Loja Fixa · Agenda com Hora Marcada'}
           </h2>
           {!fixedStore.enabled && isAdminMode && (
@@ -271,7 +281,7 @@ export const StoreScheduleSection: React.FC<StoreScheduleSectionProps> = ({
             <button
               type="button"
               onClick={onOpenAgendaAdmin}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#3B4A38] text-white text-xs font-semibold hover:bg-[#293527] transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-oliva text-white text-xs font-semibold hover:bg-oliva-escuro transition-colors cursor-pointer"
             >
               <Calendar className="w-3.5 h-3.5" aria-hidden="true" />
               <span>
@@ -282,7 +292,7 @@ export const StoreScheduleSection: React.FC<StoreScheduleSectionProps> = ({
             <button
               type="button"
               onClick={onOpenStoreEditor}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#C5A059] bg-[#F7F3EB] text-[#3B4A38] text-xs font-semibold hover:bg-[#EAE2D3] transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-dourado bg-linho text-oliva text-xs font-semibold hover:bg-[#EAE2D3] transition-colors cursor-pointer"
             >
               <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Editar Endereço &amp; Horários</span>
@@ -294,19 +304,19 @@ export const StoreScheduleSection: React.FC<StoreScheduleSectionProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left Column: Fixed Store Address + Responsibility Commitment */}
         <div className="lg:col-span-5 space-y-4">
-          <div className="bg-[#F7F3EB] border border-[#E2D9C8] rounded-xl p-5 space-y-3">
-            <div className="flex items-center gap-2 text-[#3B4A38] font-bold text-sm">
+          <div className="bg-linho border border-[#E2D9C8] rounded-xl p-5 space-y-3">
+            <div className="flex items-center gap-2 text-oliva font-bold text-sm">
               <MapPin className="w-4 h-4 shrink-0" aria-hidden="true" />
               <h3>{fixedStore.addressLabel || 'Loja Brechó · Endereço Fixo'}</h3>
             </div>
 
-            <p className="text-sm text-[#2D312B] leading-relaxed whitespace-pre-line">
+            <p className="text-sm text-texto leading-relaxed whitespace-pre-line">
               {fixedStore.addressText}
             </p>
 
             {fixedStore.hoursSummary.trim() && (
               <div className="flex items-start gap-2 pt-2 border-t border-[#E2D9C8] text-xs text-[#666B62]">
-                <Clock className="w-4 h-4 text-[#3B4A38] shrink-0 mt-0.5" aria-hidden="true" />
+                <Clock className="w-4 h-4 text-oliva shrink-0 mt-0.5" aria-hidden="true" />
                 <span>{fixedStore.hoursSummary}</span>
               </div>
             )}
@@ -341,12 +351,12 @@ export const StoreScheduleSection: React.FC<StoreScheduleSectionProps> = ({
         </div>
 
         {/* Right Column: Interactive Date + Hour Calendar & Booking Form */}
-        <div className="lg:col-span-7 bg-[#F7F3EB] border border-[#E2D9C8] rounded-xl p-4 sm:p-6 space-y-5">
+        <div className="lg:col-span-7 bg-linho border border-[#E2D9C8] rounded-xl p-4 sm:p-6 space-y-5">
           {/* Calendar Header */}
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2">
-              <Calendar className="w-4 h-4 text-[#3B4A38]" aria-hidden="true" />
-              <h3 className="font-serif text-lg font-bold text-[#293527]">
+              <Calendar className="w-4 h-4 text-oliva" aria-hidden="true" />
+              <h3 className="font-serif text-lg font-bold text-oliva-escuro">
                 {MONTHS_PT[viewMonth]} de {viewYear}
               </h3>
             </div>
@@ -357,7 +367,7 @@ export const StoreScheduleSection: React.FC<StoreScheduleSectionProps> = ({
                 onClick={goPrevMonth}
                 disabled={isPrevMonthDisabled}
                 aria-label="Mês anterior"
-                className="p-2 rounded-lg border border-[#E2D9C8] bg-white text-[#293527] hover:bg-[#EAE2D3] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                className="p-2 rounded-lg border border-[#E2D9C8] bg-white text-oliva-escuro hover:bg-[#EAE2D3] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
               >
                 <ChevronLeft className="w-4 h-4" aria-hidden="true" />
               </button>
@@ -365,7 +375,7 @@ export const StoreScheduleSection: React.FC<StoreScheduleSectionProps> = ({
                 type="button"
                 onClick={goNextMonth}
                 aria-label="Próximo mês"
-                className="p-2 rounded-lg border border-[#E2D9C8] bg-white text-[#293527] hover:bg-[#EAE2D3] cursor-pointer"
+                className="p-2 rounded-lg border border-[#E2D9C8] bg-white text-oliva-escuro hover:bg-[#EAE2D3] cursor-pointer"
               >
                 <ChevronRight className="w-4 h-4" aria-hidden="true" />
               </button>
@@ -405,17 +415,17 @@ export const StoreScheduleSection: React.FC<StoreScheduleSectionProps> = ({
                       isPast
                         ? 'text-[#666B62]/40 bg-transparent cursor-not-allowed'
                         : isSelected
-                          ? 'bg-[#3B4A38] text-white cursor-pointer'
+                          ? 'bg-oliva text-white cursor-pointer'
                           : isToday
-                            ? 'bg-white border-2 border-[#C5A059] text-[#293527] hover:bg-[#EAE2D3] cursor-pointer'
-                            : 'bg-white border border-[#E2D9C8] text-[#293527] hover:bg-[#EAE2D3] cursor-pointer'
+                            ? 'bg-white border-2 border-dourado text-oliva-escuro hover:bg-[#EAE2D3] cursor-pointer'
+                            : 'bg-white border border-[#E2D9C8] text-oliva-escuro hover:bg-[#EAE2D3] cursor-pointer'
                     }`}
                   >
                     <span className="tabular-nums leading-none">{day}</span>
                     {occupiedCount > 0 && !isPast && (
                       <span
                         className={`mt-1 w-1.5 h-1.5 rounded-full ${
-                          isSelected ? 'bg-[#C5A059]' : 'bg-[#3B4A38]'
+                          isSelected ? 'bg-dourado' : 'bg-oliva'
                         }`}
                       />
                     )}
@@ -428,7 +438,7 @@ export const StoreScheduleSection: React.FC<StoreScheduleSectionProps> = ({
           {/* Time Slots for Selected Day */}
           <div className="pt-3 border-t border-[#E2D9C8] space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-xs font-bold text-[#293527]">
+              <p className="text-xs font-bold text-oliva-escuro">
                 Horários em {formatDateBr(selectedDate)}:
               </p>
               <span className="text-[11px] text-[#666B62]">
@@ -469,8 +479,8 @@ export const StoreScheduleSection: React.FC<StoreScheduleSectionProps> = ({
                               ? 'bg-[#FEF3C7] border-[#FCD34D] text-[#92400E] cursor-not-allowed'
                               : 'bg-[#FEE2E2]/70 border-[#FCA5A5] text-[#991B1B] cursor-not-allowed'
                           : isSelectedTime
-                            ? 'bg-[#3B4A38] border-[#3B4A38] text-white cursor-pointer'
-                            : 'bg-white border-[#E2D9C8] text-[#293527] hover:bg-[#EAE2D3] cursor-pointer'
+                            ? 'bg-oliva border-oliva text-white cursor-pointer'
+                            : 'bg-white border-[#E2D9C8] text-oliva-escuro hover:bg-[#EAE2D3] cursor-pointer'
                       }`}
                     >
                       <span className="block text-sm font-bold tabular-nums">{time}</span>
@@ -495,7 +505,7 @@ export const StoreScheduleSection: React.FC<StoreScheduleSectionProps> = ({
                             setTogglingSlotKey(null);
                           }
                         }}
-                        className="inline-flex items-center justify-center gap-1 py-1 px-2 rounded-lg text-[10px] font-semibold bg-white border border-[#E2D9C8] text-[#3B4A38] hover:bg-[#EAE2D3] cursor-pointer disabled:opacity-50"
+                        className="inline-flex items-center justify-center gap-1 py-1 px-2 rounded-lg text-[10px] font-semibold bg-white border border-[#E2D9C8] text-oliva hover:bg-[#EAE2D3] cursor-pointer disabled:opacity-50"
                       >
                         {slot?.status === 'blocked' ? (
                           <>
@@ -555,7 +565,7 @@ export const StoreScheduleSection: React.FC<StoreScheduleSectionProps> = ({
           ) : (
             <form onSubmit={handleSubmit} className="pt-3 border-t border-[#E2D9C8] space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <p className="text-xs font-bold text-[#293527]">
+                <p className="text-xs font-bold text-oliva-escuro">
                   {selectedTime
                     ? `Solicitar ${formatDateBr(selectedDate)} às ${selectedTime}`
                     : 'Selecione um horário disponível acima para agendar'}
@@ -564,7 +574,7 @@ export const StoreScheduleSection: React.FC<StoreScheduleSectionProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label htmlFor="ag-name" className="block text-xs font-semibold text-[#293527] mb-1">
+                  <label htmlFor="ag-name" className="block text-xs font-semibold text-oliva-escuro mb-1">
                     Seu Nome Completo *
                   </label>
                   <input
@@ -574,12 +584,12 @@ export const StoreScheduleSection: React.FC<StoreScheduleSectionProps> = ({
                     value={clientName}
                     onChange={(e) => setClientName(e.target.value)}
                     placeholder="Ex: Maria Aparecida"
-                    className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs text-[#2D312B]"
+                    className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs text-texto"
                   />
                 </div>
 
                 <div>
-                  <label htmlFor="ag-whats" className="block text-xs font-semibold text-[#293527] mb-1">
+                  <label htmlFor="ag-whats" className="block text-xs font-semibold text-oliva-escuro mb-1">
                     Seu WhatsApp (com DDD) *
                   </label>
                   <input
@@ -589,13 +599,13 @@ export const StoreScheduleSection: React.FC<StoreScheduleSectionProps> = ({
                     value={whatsapp}
                     onChange={(e) => setWhatsapp(e.target.value)}
                     placeholder="Ex: (21) 99999-9999"
-                    className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs text-[#2D312B]"
+                    className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs text-texto"
                   />
                 </div>
               </div>
 
               <div>
-                <label htmlFor="ag-notes" className="block text-xs font-semibold text-[#293527] mb-1">
+                <label htmlFor="ag-notes" className="block text-xs font-semibold text-oliva-escuro mb-1">
                   O que deseja ver na loja? (opcional)
                 </label>
                 <input
@@ -605,7 +615,7 @@ export const StoreScheduleSection: React.FC<StoreScheduleSectionProps> = ({
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   placeholder="Ex: Vestidos M, Lotes fechados, Achadinhos..."
-                  className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs text-[#2D312B]"
+                  className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs text-texto"
                 />
               </div>
 
@@ -616,7 +626,7 @@ export const StoreScheduleSection: React.FC<StoreScheduleSectionProps> = ({
                   onChange={(e) => setAcceptedCommitment(e.target.checked)}
                   className="mt-0.5 w-4 h-4 accent-[#991B1B] shrink-0"
                 />
-                <span className="text-[11px] sm:text-xs text-[#2D312B] leading-relaxed">
+                <span className="text-[11px] sm:text-xs text-texto leading-relaxed">
                   <strong className="text-[#991B1B]">{fixedStore.commitmentHeadline}:</strong>{' '}
                   Comprometo-me a comparecer no dia e horário caso a Denise confirme disponibilidade,
                   ciente de que faltar sem compromisso gera bloqueio de novos atendimentos.
@@ -635,7 +645,7 @@ export const StoreScheduleSection: React.FC<StoreScheduleSectionProps> = ({
               <button
                 type="submit"
                 disabled={isSubmitting || !selectedTime}
-                className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#3B4A38] text-white text-xs sm:text-sm font-semibold hover:bg-[#293527] disabled:opacity-50 transition-colors cursor-pointer"
+                className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-oliva text-white text-xs sm:text-sm font-semibold hover:bg-oliva-escuro disabled:opacity-50 transition-colors cursor-pointer"
               >
                 <MessageCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span>

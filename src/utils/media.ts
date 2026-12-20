@@ -1,4 +1,4 @@
-import { Peca, PecaPart, SCHEMA_LIMITS, STORE_INFO } from '../types';
+import { Peca, PecaPart, SCHEMA_LIMITS, SizeStockItem, STORE_INFO } from '../types';
 
 function renderDrawableToTargetDataUrl(
   source: CanvasImageSource,
@@ -823,16 +823,51 @@ export function sumPartsPrice(parts: PecaPart[]): string | null {
   return formatBrlPrice(total);
 }
 
+export function normalizeStockBySize(raw: unknown): SizeStockItem[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: SizeStockItem[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue;
+    const obj = entry as { size?: unknown; qty?: unknown };
+    const sizeLabel =
+      typeof obj.size === 'string'
+        ? obj.size.trim().slice(0, SCHEMA_LIMITS.STOCK_SIZE_LABEL_MAX)
+        : '';
+    if (!sizeLabel) continue;
+    const key = sizeLabel.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const num = Number(obj.qty);
+    const qty = Number.isFinite(num)
+      ? Math.max(0, Math.min(SCHEMA_LIMITS.STOCK_QTY_MAX, Math.trunc(num)))
+      : 0;
+    out.push({ size: sizeLabel, qty });
+    if (out.length >= SCHEMA_LIMITS.STOCK_BY_SIZE_MAX) break;
+  }
+  return out;
+}
+
 export function getPecaAvailability(item: Peca) {
   const parts = Array.isArray(item.parts) ? item.parts : [];
   const isSet = parts.length > 0;
+  const stockBySize = normalizeStockBySize(item.stockBySize);
+  const hasStockBySize = stockBySize.length > 0;
+  const availableSizes = stockBySize.filter((s) => s.qty > 0);
+  const totalStockQty = stockBySize.reduce((acc, s) => acc + s.qty, 0);
+
   if (!isSet) {
+    const isFullySold = hasStockBySize ? item.sold || totalStockQty <= 0 : item.sold;
     return {
       isSet: false,
       parts: [] as PecaPart[],
       availableParts: [] as PecaPart[],
       soldParts: [] as PecaPart[],
-      isFullySold: item.sold,
+      hasStockBySize,
+      stockBySize,
+      availableSizes,
+      totalStockQty,
+      isFullySold,
       isPartiallySold: false,
     };
   }
@@ -847,6 +882,10 @@ export function getPecaAvailability(item: Peca) {
     parts,
     availableParts,
     soldParts,
+    hasStockBySize: false,
+    stockBySize: [] as SizeStockItem[],
+    availableSizes: [] as SizeStockItem[],
+    totalStockQty: 0,
     isFullySold,
     isPartiallySold,
   };
@@ -955,14 +994,25 @@ export function buildPecaWhatsAppMessage(
   options?: {
     mode?: 'full' | 'parts';
     chosenParts?: PecaPart[];
+    selectedSize?: string;
+    storeName?: string;
   },
 ): string {
   const availability = getPecaAvailability(item);
   const pieceLink = buildPecaShareUrl(item.id);
   const generalDesc = item.desc?.trim() ? `\nDescrição: ${item.desc.trim()}` : '';
+  const cleanStoreName = options?.storeName?.trim() || '';
+  const greeting =
+    !cleanStoreName || cleanStoreName.toLowerCase().includes('denise')
+      ? 'Olá Denise!'
+      : `Olá! Vim pela vitrine da *${cleanStoreName}*.`;
 
   if (!availability.isSet) {
-    return `Olá Denise! Tenho interesse na peça:\n*${item.title}* (${item.size}) — ${item.price}${generalDesc}\n\nVer foto: ${pieceLink}\nAinda está disponível?`;
+    const chosenSize = options?.selectedSize?.trim();
+    const sizeLine = chosenSize
+      ? `\nTamanho escolhido: *${chosenSize}*`
+      : '';
+    return `${greeting} Tenho interesse na peça:\n*${item.title}* (${item.size}) — ${item.price}${sizeLine}${generalDesc}\n\nVer foto: ${pieceLink}\nAinda está disponível?`;
   }
 
   const mode = options?.mode ?? (availability.isPartiallySold ? 'parts' : 'full');
@@ -980,12 +1030,12 @@ export function buildPecaWhatsAppMessage(
 
   if (mode === 'full' && !availability.isPartiallySold) {
     const allLines = availability.availableParts.map((p) => formatPartLine(p, true)).join('\n');
-    return `Olá Denise! Tenho interesse no *CONJUNTO COMPLETO*:\n*${item.title}* (${item.size}) — *${item.price}*${generalDesc}\n\nPartes inclusas:\n${allLines}\n\nVer foto: ${pieceLink}\nAinda está disponível?`;
+    return `${greeting} Tenho interesse no *CONJUNTO COMPLETO*:\n*${item.title}* (${item.size}) — *${item.price}*${generalDesc}\n\nPartes inclusas:\n${allLines}\n\nVer foto: ${pieceLink}\nAinda está disponível?`;
   }
 
   const partsLines = chosenParts.map((p) => formatPartLine(p, true)).join('\n');
   const subtotal = sumPartsPrice(chosenParts);
   const subtotalTxt = subtotal ? `\nSubtotal das partes: *${subtotal}*` : '';
 
-  return `Olá Denise! Do conjunto *${item.title}*, quero levar apenas:\n${partsLines}${subtotalTxt}${generalDesc}\n\nVer foto: ${pieceLink}\nAinda estão disponíveis?`;
+  return `${greeting} Do conjunto *${item.title}*, quero levar apenas:\n${partsLines}${subtotalTxt}${generalDesc}\n\nVer foto: ${pieceLink}\nAinda estão disponíveis?`;
 }

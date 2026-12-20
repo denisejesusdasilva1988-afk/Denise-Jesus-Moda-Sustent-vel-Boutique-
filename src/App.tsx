@@ -84,6 +84,7 @@ import {
   PecaPart,
   PromoBannerTarget,
   SCHEMA_LIMITS,
+  SizeStockItem,
   STORE_INFO,
   StorefrontCategoryCardConfig,
   StorefrontConfig,
@@ -96,9 +97,15 @@ import {
   compressImageToDataUrl,
   formatSaveErrorMessage,
   getPecaAvailability,
+  normalizeStockBySize,
   shrinkImageDataUrl,
   sumPartsPrice,
 } from './utils/media';
+import {
+  applyStorefrontTheme,
+  resolveStorefrontTheme,
+  resolveStoreWhatsApp,
+} from './utils/theme';
 import {
   fetchPdvOutboundSales,
   matchPdvRecordToPeca,
@@ -198,6 +205,14 @@ function mergeStorefrontWithDefaults(raw: unknown): StorefrontConfig {
     obj.community && typeof obj.community === 'object'
       ? (obj.community as Record<string, unknown>)
       : {};
+  const rawTheme =
+    obj.theme && typeof obj.theme === 'object'
+      ? (obj.theme as Record<string, unknown>)
+      : undefined;
+  const rawContact =
+    obj.contact && typeof obj.contact === 'object'
+      ? (obj.contact as Record<string, unknown>)
+      : undefined;
 
   const normalizeSlots = (rawSlots: unknown): string[] => {
     if (!Array.isArray(rawSlots)) return [...d.fixedStore.slots];
@@ -337,6 +352,33 @@ function mergeStorefrontWithDefaults(raw: unknown): StorefrontConfig {
       pushDesc:
         typeof rawCommunity.pushDesc === 'string' ? rawCommunity.pushDesc : d.community.pushDesc,
     },
+    theme: resolveStorefrontTheme(rawTheme),
+    contact: {
+      whatsappNumber:
+        typeof rawContact?.whatsappNumber === 'string' && rawContact.whatsappNumber.trim()
+          ? rawContact.whatsappNumber.trim()
+          : d.contact?.whatsappNumber || STORE_INFO.whatsappNumber,
+      whatsappDisplay:
+        typeof rawContact?.whatsappDisplay === 'string' && rawContact.whatsappDisplay.trim()
+          ? rawContact.whatsappDisplay.trim()
+          : d.contact?.whatsappDisplay || STORE_INFO.whatsappDisplay,
+      instagramHandle:
+        typeof rawContact?.instagramHandle === 'string'
+          ? rawContact.instagramHandle
+          : d.contact?.instagramHandle || '',
+      footerNote:
+        typeof rawContact?.footerNote === 'string'
+          ? rawContact.footerNote
+          : d.contact?.footerNote || '',
+    },
+    productFallbackDesc:
+      typeof obj.productFallbackDesc === 'string'
+        ? obj.productFallbackDesc
+        : d.productFallbackDesc || '',
+    availabilityNote:
+      typeof obj.availabilityNote === 'string'
+        ? obj.availabilityNote
+        : d.availabilityNote || '',
   };
 }
 
@@ -435,6 +477,24 @@ function sanitizeStorefrontForSave(draft: StorefrontConfig): StorefrontConfig {
       pushTitle: sliceUtf8Bytes(merged.community.pushTitle.trim(), 100),
       pushDesc: sliceUtf8Bytes(merged.community.pushDesc.trim(), 300),
     },
+    theme: resolveStorefrontTheme(merged.theme),
+    contact: {
+      whatsappNumber: (() => {
+        const digits = (merged.contact?.whatsappNumber || '').replace(/\D+/g, '');
+        return digits.length >= 10 && digits.length <= 15
+          ? digits
+          : STORE_INFO.whatsappNumber;
+      })(),
+      whatsappDisplay:
+        sliceUtf8Bytes(
+          (merged.contact?.whatsappDisplay || '').trim() || STORE_INFO.whatsappDisplay,
+          30,
+        ) || STORE_INFO.whatsappDisplay,
+      instagramHandle: sliceUtf8Bytes((merged.contact?.instagramHandle || '').trim(), 60),
+      footerNote: sliceUtf8Bytes((merged.contact?.footerNote || '').trim(), 180),
+    },
+    productFallbackDesc: sliceUtf8Bytes((merged.productFallbackDesc || '').trim(), 180),
+    availabilityNote: sliceUtf8Bytes((merged.availabilityNote || '').trim(), 180),
   };
 }
 
@@ -528,6 +588,10 @@ export default function App() {
     const timer = setTimeout(() => setFeedback(null), 5000);
     return () => clearTimeout(timer);
   }, [feedback]);
+
+  useEffect(() => {
+    applyStorefrontTheme(storefront.theme);
+  }, [storefront.theme]);
 
   // Monitor Firebase Auth state & verify admin role
   useEffect(() => {
@@ -1073,12 +1137,16 @@ export default function App() {
       const partsMatch = (item.parts || []).some(
         (p) => p.name.toLowerCase().includes(q) || (p.size || '').toLowerCase().includes(q),
       );
+      const stockMatch = (item.stockBySize || []).some(
+        (s) => s.qty > 0 && s.size.toLowerCase().includes(q),
+      );
       return (
         item.title.toLowerCase().includes(q) ||
         item.size.toLowerCase().includes(q) ||
         (item.desc || '').toLowerCase().includes(q) ||
         (item.badgeText || '').toLowerCase().includes(q) ||
-        partsMatch
+        partsMatch ||
+        stockMatch
       );
     });
   }, [items, activeFilter, searchQuery]);
@@ -1402,6 +1470,7 @@ export default function App() {
     buyCost: string;
     media: MediaItem[];
     parts: PecaPart[];
+    stockBySize?: SizeStockItem[];
     sold: boolean;
   }) => {
     const activeUser = auth.currentUser || user;
@@ -1504,7 +1573,13 @@ export default function App() {
       );
     }
 
-    const safeSold = Boolean(payload.sold);
+    const sanitizedStock = normalizeStockBySize(payload.stockBySize);
+    const prevHasStock = Array.isArray(editingItem?.stockBySize) && editingItem.stockBySize.length > 0;
+    const useStockField = sanitizedStock.length > 0 || prevHasStock;
+    const safeSold =
+      sanitizedStock.length > 0
+        ? sanitizedStock.every((s) => s.qty <= 0)
+        : Boolean(payload.sold);
     const prevExtraCount = editingItem?.extraMediaCount ?? 0;
     const useExtraField = extraMedia.length > 0 || prevExtraCount > 0;
 
@@ -1574,6 +1649,7 @@ export default function App() {
           media: inlineMedia,
           ...(useExtraField ? { extraMediaCount: syncedExtraCount } : {}),
           parts: sanitizedParts,
+          ...(useStockField ? { stockBySize: sanitizedStock } : {}),
           sold: safeSold,
           updatedAt: serverTimestamp(),
         });
@@ -1598,6 +1674,7 @@ export default function App() {
           media: inlineMedia,
           ...(useExtraField ? { extraMediaCount: syncedExtraCount } : {}),
           parts: sanitizedParts,
+          ...(useStockField ? { stockBySize: sanitizedStock } : {}),
           sold: safeSold,
           updatedAt: nowTs,
         };
@@ -1627,6 +1704,7 @@ export default function App() {
           media: inlineMedia,
           ...(targetExtraCount > 0 ? { extraMediaCount: targetExtraCount } : {}),
           parts: sanitizedParts,
+          ...(sanitizedStock.length > 0 ? { stockBySize: sanitizedStock } : {}),
           ownerId: currentUid,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
@@ -1672,6 +1750,7 @@ export default function App() {
           media: inlineMedia,
           ...(syncedExtraCount > 0 ? { extraMediaCount: syncedExtraCount } : {}),
           parts: sanitizedParts,
+          ...(sanitizedStock.length > 0 ? { stockBySize: sanitizedStock } : {}),
           ownerId: currentUid,
           createdAt: nowTs,
           updatedAt: nowTs,
@@ -1844,6 +1923,70 @@ export default function App() {
           : `"${target.name}" voltou a ficar disponível.`,
       );
       void notifyPdvPieceEvent(allSold && !target.sold ? 'piece.sold' : 'piece.updated', updatedItem);
+    } catch (err) {
+      try {
+        handleFirestoreError(err, OperationType.UPDATE, `pecas/${item.id}`);
+      } catch (wrappedErr) {
+        showToast('error', formatSaveErrorMessage(wrappedErr));
+      }
+    }
+  };
+
+  const handleAdjustStockSize = async (item: Peca, sizeLabel: string, delta: number) => {
+    if (!user || !isAdmin) return;
+    const currentStock = normalizeStockBySize(item.stockBySize);
+    if (currentStock.length === 0) return;
+
+    const updatedStock = currentStock.map((entry) => {
+      if (entry.size !== sizeLabel) return entry;
+      const nextQty = Math.min(SCHEMA_LIMITS.STOCK_QTY_MAX, Math.max(0, entry.qty + delta));
+      return { size: entry.size, qty: nextQty };
+    });
+
+    const availableSizes = updatedStock.filter((e) => e.qty > 0).map((e) => e.size);
+    const derivedSize =
+      availableSizes.length > 0
+        ? sliceUtf8Bytes(availableSizes.join(', '), SCHEMA_LIMITS.SIZE_MAX)
+        : sliceUtf8Bytes(
+            updatedStock.map((e) => e.size).join(', ') || item.size,
+            SCHEMA_LIMITS.SIZE_MAX,
+          );
+    const allZero = updatedStock.every((e) => e.qty <= 0);
+
+    const runAdjust = async () => {
+      await updateDoc(doc(db, 'pecas', item.id), {
+        stockBySize: updatedStock,
+        size: derivedSize || item.size,
+        sold: allZero,
+        updatedAt: serverTimestamp(),
+      });
+    };
+
+    try {
+      try {
+        await runAdjust();
+      } catch (firstErr) {
+        const msg = firstErr instanceof Error ? firstErr.message.toLowerCase() : '';
+        if (msg.includes('permission') && auth.currentUser) {
+          await auth.currentUser.getIdToken(true);
+          await runAdjust();
+        } else {
+          throw firstErr;
+        }
+      }
+
+      const nowTs = Timestamp.now();
+      const updatedItem: Peca = {
+        ...item,
+        stockBySize: updatedStock,
+        size: derivedSize || item.size,
+        sold: allZero,
+        updatedAt: nowTs,
+      };
+      const nextItems = items.map((it) => (it.id === item.id ? updatedItem : it));
+      setItems(nextItems);
+      void writeCacheEntry('pecas', serializePecas(nextItems));
+      void notifyPdvPieceEvent(allZero && !item.sold ? 'piece.sold' : 'piece.updated', updatedItem);
     } catch (err) {
       try {
         handleFirestoreError(err, OperationType.UPDATE, `pecas/${item.id}`);
@@ -2561,9 +2704,14 @@ export default function App() {
     }
   };
 
+  const storeWa = resolveStoreWhatsApp(storefront);
+  const activeBrandName = (storefront.brandName || STORE_INFO.brandName).trim();
+  const isDeniseBrand = activeBrandName.toLowerCase().includes('denise');
   const floatingWhatsLink = buildWhatsAppLink(
-    STORE_INFO.whatsappNumber,
-    'Olá Denise! Vim pela vitrine do brechó e quero ver as peças disponíveis.',
+    storeWa.number,
+    isDeniseBrand
+      ? 'Olá Denise! Vim pela vitrine do brechó e quero ver as peças disponíveis.'
+      : `Olá! Vim pela vitrine da *${activeBrandName}* e quero ver as peças disponíveis.`,
   );
 
   if (fatalError) {
@@ -2571,7 +2719,7 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F7F3EB] text-[#2D312B] pb-24">
+    <div className="min-h-screen bg-linho text-texto pb-24">
       <Navbar
         brandName={storefront.brandName}
         isAdminMode={isAdminMode}
@@ -2619,6 +2767,8 @@ export default function App() {
         <PromoBanner
           banner={storefront.promoBanner}
           isAdminMode={isAdminMode && isAdmin}
+          whatsappNumber={storeWa.number}
+          storeName={storefront.brandName}
           onAction={handlePromoBannerAction}
           onOpenEditor={() => openStorefrontEditor('banner')}
         />
@@ -2629,6 +2779,7 @@ export default function App() {
           slides={activeVitrineSlides}
           storefront={storefront}
           isAdminMode={isAdminMode && isAdmin}
+          whatsappNumber={storeWa.number}
           onOpenVitrineManager={() => setIsVitrineManagerOpen(true)}
           onOpenStorefrontEditor={() => openStorefrontEditor('hero')}
           onToggleSlideSold={handleQuickToggleSlideSold}
@@ -2659,15 +2810,15 @@ export default function App() {
 
         {/* Achadinhos Raros Section */}
         <section id="achadinhos" className="max-w-[1200px] mx-auto px-4 sm:px-6 pb-8">
-          <div className="bg-[#FFFDF9] border border-[#E2D9C8] rounded-2xl p-5 sm:p-7">
+          <div className="bg-linho-card border border-[#E2D9C8] rounded-2xl p-5 sm:p-7">
             <div className="flex flex-wrap items-center justify-between gap-4 mb-5">
               <div>
                 {storefront.achadinhosEyebrow.trim() && (
-                  <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#3B4A38] mb-1">
+                  <p className="text-xs font-semibold uppercase tracking-[0.14em] text-oliva mb-1">
                     {storefront.achadinhosEyebrow}
                   </p>
                 )}
-                <h2 className="font-serif text-2xl sm:text-3xl font-bold text-[#293527]">
+                <h2 className="font-serif text-2xl sm:text-3xl font-bold text-oliva-escuro">
                   {storefront.achadinhosTitle || 'Achadinhos Raros'}
                 </h2>
               </div>
@@ -2677,7 +2828,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => openStorefrontEditor('categorias')}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#C5A059] bg-[#F7F3EB] text-[#3B4A38] text-xs font-semibold hover:bg-[#EAE2D3] transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-dourado bg-linho text-oliva text-xs font-semibold hover:bg-[#EAE2D3] transition-colors cursor-pointer"
                   >
                     <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Editar Título</span>
@@ -2685,7 +2836,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => openNewPecaModal('achadinhos', 'Achadinho Raro')}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#3B4A38] text-white text-xs font-semibold hover:bg-[#293527] transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-oliva text-white text-xs font-semibold hover:bg-oliva-escuro transition-colors cursor-pointer"
                   >
                     <Sparkles className="w-4 h-4" aria-hidden="true" />
                     <span>Adicionar Achadinho Raro</span>
@@ -2702,6 +2853,8 @@ export default function App() {
                     item={item}
                     isAdminMode={isAdminMode && isAdmin}
                     inBag={bagSelections.some((s) => s.pecaId === item.id)}
+                    whatsappNumber={storeWa.number}
+                    storeName={storefront.brandName}
                     onToggleBag={handleToggleBag}
                     onOpenDetail={setDetailItem}
                     onToggleSold={handleToggleSold}
@@ -2716,7 +2869,7 @@ export default function App() {
                 ))}
               </div>
             ) : (
-              <div className="bg-[#F7F3EB] border border-dashed border-[#E2D9C8] rounded-xl p-6 text-center">
+              <div className="bg-linho border border-dashed border-[#E2D9C8] rounded-xl p-6 text-center">
                 {quotaExceeded && items.length === 0 ? (
                   <p className="text-sm text-[#92400E] max-w-lg mx-auto leading-relaxed font-medium">
                     Suas peças estão salvas no banco de dados e nada foi apagado. Elas voltam a
@@ -2726,14 +2879,14 @@ export default function App() {
                   <>
                     <p className="text-sm text-[#666B62] max-w-lg mx-auto leading-relaxed">
                       Aqui ficam as peças especiais com até 15 fotos, etiqueta{' '}
-                      <strong className="text-[#293527]">Achadinho Raro</strong> sobre a foto, botão de{' '}
-                      <strong className="text-[#293527]">Vendido</strong> e exclusão direta.
+                      <strong className="text-oliva-escuro">Achadinho Raro</strong> sobre a foto, botão de{' '}
+                      <strong className="text-oliva-escuro">Vendido</strong> e exclusão direta.
                     </p>
                     {isAdminMode && isAdmin && (
                       <button
                         type="button"
                         onClick={() => openNewPecaModal('achadinhos', 'Achadinho Raro')}
-                        className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#3B4A38] text-white text-xs font-semibold hover:bg-[#293527] transition-colors cursor-pointer"
+                        className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-oliva text-white text-xs font-semibold hover:bg-oliva-escuro transition-colors cursor-pointer"
                       >
                         <Plus className="w-4 h-4" aria-hidden="true" />
                         <span>Publicar Primeiro Achadinho Raro</span>
@@ -2750,9 +2903,9 @@ export default function App() {
         <section id="vitrine" className="max-w-[1200px] mx-auto px-4 sm:px-6 pt-2">
           {/* Admin Toolbar */}
           {isAdminMode && isAdmin && (
-            <div className="mb-6 bg-[#FFFDF9] border border-[#C5A059] rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="mb-6 bg-linho-card border border-dourado rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
               <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[#3B4A38]">
+                <p className="text-xs font-semibold uppercase tracking-[0.12em] text-oliva">
                   Painel da Administradora
                 </p>
                 <p className="text-xs text-[#666B62] mt-0.5">Conectada como {user?.email}</p>
@@ -2761,7 +2914,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => openNewPecaModal('vestidos', '')}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#3B4A38] text-white text-xs font-semibold hover:bg-[#293527] transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-oliva text-white text-xs font-semibold hover:bg-oliva-escuro transition-colors cursor-pointer"
                 >
                   <Plus className="w-4 h-4" aria-hidden="true" />
                   <span>Adicionar Peça</span>
@@ -2770,7 +2923,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => openNewPecaModal('lotes', 'Lote')}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#F7F3EB] border border-[#3B4A38] text-[#3B4A38] text-xs font-semibold hover:bg-[#EAE2D3] transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-linho border border-oliva text-oliva text-xs font-semibold hover:bg-[#EAE2D3] transition-colors cursor-pointer"
                 >
                   <Package className="w-4 h-4" aria-hidden="true" />
                   <span>Adicionar Lote</span>
@@ -2779,7 +2932,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => openNewPecaModal('fardos', 'Fardo')}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#F7F3EB] border border-[#3B4A38] text-[#3B4A38] text-xs font-semibold hover:bg-[#EAE2D3] transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-linho border border-oliva text-oliva text-xs font-semibold hover:bg-[#EAE2D3] transition-colors cursor-pointer"
                 >
                   <Package className="w-4 h-4" aria-hidden="true" />
                   <span>Adicionar Fardo</span>
@@ -2788,16 +2941,16 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => openStorefrontEditor('banner')}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#C5A059] text-[#293527] text-xs font-bold hover:bg-[#D4B26E] transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-dourado text-oliva-escuro text-xs font-bold hover:bg-[#D4B26E] transition-colors cursor-pointer"
                 >
                   <Megaphone className="w-4 h-4" aria-hidden="true" />
-                  <span>Banner &amp; Textos do Site</span>
+                  <span>Banner, Cores &amp; Textos</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setIsPushComposerOpen(true)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#F7F3EB] border border-[#3B4A38] text-[#3B4A38] text-xs font-semibold hover:bg-[#EAE2D3] transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-linho border border-oliva text-oliva text-xs font-semibold hover:bg-[#EAE2D3] transition-colors cursor-pointer"
                 >
                   <BellRing className="w-4 h-4" aria-hidden="true" />
                   <span>Enviar Push / Comunicado</span>
@@ -2806,7 +2959,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setIsAgendaModalOpen(true)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#F7F3EB] border border-[#3B4A38] text-[#3B4A38] text-xs font-semibold hover:bg-[#EAE2D3] transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-linho border border-oliva text-oliva text-xs font-semibold hover:bg-[#EAE2D3] transition-colors cursor-pointer"
                 >
                   <Calendar className="w-4 h-4" aria-hidden="true" />
                   <span>
@@ -2818,7 +2971,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setIsVitrineManagerOpen(true)}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-[#3B4A38] text-[#3B4A38] text-xs font-semibold hover:bg-[#F7F3EB] transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-oliva text-oliva text-xs font-semibold hover:bg-linho transition-colors cursor-pointer"
                 >
                   <Images className="w-4 h-4" aria-hidden="true" />
                   <span>
@@ -2827,7 +2980,7 @@ export default function App() {
                   </span>
                 </button>
 
-                <label className="relative inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-[#3B4A38] text-[#3B4A38] text-xs font-semibold hover:bg-[#F7F3EB] transition-colors cursor-pointer">
+                <label className="relative inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-oliva text-oliva text-xs font-semibold hover:bg-linho transition-colors cursor-pointer">
                   <ImagePlus className="w-4 h-4" aria-hidden="true" />
                   <span>{isUploadingLogo ? 'Enviando logo...' : 'Trocar Logo'}</span>
                   <input
@@ -2843,7 +2996,7 @@ export default function App() {
                   type="button"
                   onClick={() => void handleSyncPdvOutbound()}
                   disabled={isSyncingOutbound}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#EAE2D3] border border-[#C5A059] text-[#293527] text-xs font-bold hover:bg-[#E2D9C8] transition-colors disabled:opacity-60 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#EAE2D3] border border-dourado text-oliva-escuro text-xs font-bold hover:bg-[#E2D9C8] transition-colors disabled:opacity-60 cursor-pointer"
                 >
                   <ArrowDownUp
                     className={`w-3.5 h-3.5 ${isSyncingOutbound ? 'animate-spin' : ''}`}
@@ -2859,7 +3012,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setIsPdvModalOpen(true)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#3B4A38] bg-white text-[#3B4A38] text-xs font-semibold hover:bg-[#F7F3EB] transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-oliva bg-white text-oliva text-xs font-semibold hover:bg-linho transition-colors cursor-pointer"
                 >
                   <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>
@@ -2871,7 +3024,7 @@ export default function App() {
                   type="button"
                   onClick={() => void handleRefreshFromCloud()}
                   disabled={isRefreshingCatalog}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-[#293527] text-xs font-semibold hover:bg-[#F7F3EB] transition-colors disabled:opacity-60 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-oliva-escuro text-xs font-semibold hover:bg-linho transition-colors disabled:opacity-60 cursor-pointer"
                 >
                   <RefreshCw
                     className={`w-3.5 h-3.5 ${isRefreshingCatalog ? 'animate-spin' : ''}`}
@@ -2883,7 +3036,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={handleSignOut}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#EAE2D3] text-[#293527] text-xs font-semibold hover:bg-[#E2D9C8] transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#EAE2D3] text-oliva-escuro text-xs font-semibold hover:bg-[#E2D9C8] transition-colors cursor-pointer"
                 >
                   <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Sair</span>
@@ -2918,18 +3071,18 @@ export default function App() {
                   <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#991B1B] mb-1">
                     Arquivo de Peças Vendidas · Já foram para outro guarda-roupa
                   </p>
-                  <h2 className="font-serif text-2xl sm:text-3xl font-bold text-[#293527]">
+                  <h2 className="font-serif text-2xl sm:text-3xl font-bold text-oliva-escuro">
                     Peças que você perdeu!
                   </h2>
                 </>
               ) : (
                 <>
                   {storefront.vitrineEyebrow.trim() && (
-                    <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#3B4A38] mb-1">
+                    <p className="text-xs font-semibold uppercase tracking-[0.14em] text-oliva mb-1">
                       {storefront.vitrineEyebrow}
                     </p>
                   )}
-                  <h2 className="font-serif text-2xl sm:text-3xl font-bold text-[#293527]">
+                  <h2 className="font-serif text-2xl sm:text-3xl font-bold text-oliva-escuro">
                     {storefront.vitrineTitle || 'Novidades da Semana'}
                   </h2>
                 </>
@@ -2940,7 +3093,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => openStorefrontEditor('categorias')}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#C5A059] bg-[#FFFDF9] text-[#3B4A38] text-xs font-semibold hover:bg-[#EAE2D3] transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-dourado bg-linho-card text-oliva text-xs font-semibold hover:bg-[#EAE2D3] transition-colors cursor-pointer"
               >
                 <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Editar Título</span>
@@ -2966,8 +3119,8 @@ export default function App() {
                     onClick={() => setActiveFilter(tab.id)}
                     className={`px-3.5 py-2 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                       isActive
-                        ? 'bg-[#3B4A38] text-white'
-                        : 'bg-[#FFFDF9] border border-[#E2D9C8] text-[#2D312B] hover:bg-[#EAE2D3]'
+                        ? 'bg-oliva text-white'
+                        : 'bg-linho-card border border-[#E2D9C8] text-texto hover:bg-[#EAE2D3]'
                     }`}
                   >
                     {tab.label}
@@ -2987,7 +3140,7 @@ export default function App() {
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Buscar peça ou tamanho..."
                 aria-label="Buscar peça ou tamanho"
-                className="w-full pl-9 pr-4 py-2 rounded-xl bg-[#FFFDF9] border border-[#E2D9C8] text-xs text-[#2D312B] placeholder:text-[#666B62] focus:outline-none focus:border-[#3B4A38]"
+                className="w-full pl-9 pr-4 py-2 rounded-xl bg-linho-card border border-[#E2D9C8] text-xs text-texto placeholder:text-[#666B62] focus:outline-none focus:border-oliva"
               />
             </div>
           </div>
@@ -2998,7 +3151,7 @@ export default function App() {
               {[1, 2, 3, 4].map((n) => (
                 <div
                   key={n}
-                  className="bg-[#FFFDF9] border border-[#E2D9C8] rounded-2xl overflow-hidden animate-pulse"
+                  className="bg-linho-card border border-[#E2D9C8] rounded-2xl overflow-hidden animate-pulse"
                 >
                   <div className="aspect-[3/4] bg-[#EAE2D3]" />
                   <div className="p-4 space-y-2.5">
@@ -3010,8 +3163,8 @@ export default function App() {
               ))}
             </div>
           ) : filteredItems.length === 0 ? (
-            <div className="bg-[#FFFDF9] border border-dashed border-[#E2D9C8] rounded-2xl p-10 text-center">
-              <h2 className="font-serif text-2xl font-bold text-[#3B4A38] mb-2">
+            <div className="bg-linho-card border border-dashed border-[#E2D9C8] rounded-2xl p-10 text-center">
+              <h2 className="font-serif text-2xl font-bold text-oliva mb-2">
                 {quotaExceeded && items.length === 0
                   ? 'Suas peças estão salvas e seguras!'
                   : items.length === 0
@@ -3029,7 +3182,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => openNewPecaModal('vestidos', '')}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#3B4A38] text-white text-sm font-semibold hover:bg-[#293527] transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-oliva text-white text-sm font-semibold hover:bg-oliva-escuro transition-colors cursor-pointer"
                 >
                   <Plus className="w-4 h-4" aria-hidden="true" />
                   <span>Adicionar Primeira Peça</span>
@@ -3044,6 +3197,8 @@ export default function App() {
                   item={item}
                   isAdminMode={isAdminMode && isAdmin}
                   inBag={bagSelections.some((s) => s.pecaId === item.id)}
+                  whatsappNumber={storeWa.number}
+                  storeName={storefront.brandName}
                   onToggleBag={handleToggleBag}
                   onOpenDetail={setDetailItem}
                   onToggleSold={handleToggleSold}
@@ -3064,6 +3219,8 @@ export default function App() {
             slotsMap={agendaSlots}
             isAdminMode={isAdminMode && isAdmin}
             pendingCount={pendingAgendamentosCount}
+            whatsappNumber={storeWa.number}
+            storeName={storefront.brandName}
             onOpenStoreEditor={() => openStorefrontEditor('loja')}
             onOpenAgendaAdmin={() => setIsAgendaModalOpen(true)}
             onSubmitBooking={handleSubmitBooking}
@@ -3079,11 +3236,18 @@ export default function App() {
       </main>
 
       <footer className="max-w-[1200px] mx-auto px-4 sm:px-6 pt-10 pb-4 text-center text-xs text-[#666B62] space-y-2">
-        <p className="font-semibold text-[#3B4A38]">
-          {storefront.brandName || STORE_INFO.brandName} — Garimpo &amp; Brechó · Loja do 10
+        <p className="font-semibold text-oliva">
+          {storefront.brandName || STORE_INFO.brandName}
+          {storefront.heroEyebrow.trim() ? ` — ${storefront.heroEyebrow.trim()}` : ''}
         </p>
         <p>
-          WhatsApp: {STORE_INFO.whatsappDisplay} · Compra Inteligente &amp; Moda Sustentável
+          WhatsApp: {storeWa.display}
+          {storefront.contact?.instagramHandle?.trim()
+            ? ` · ${storefront.contact.instagramHandle.trim()}`
+            : ''}
+          {storefront.contact?.footerNote?.trim()
+            ? ` · ${storefront.contact.footerNote.trim()}`
+            : ' · Compra Inteligente & Moda Sustentável'}
         </p>
         {(storefront.community.whatsappGroupUrl || storefront.community.facebookPageUrl) && (
           <div className="flex flex-wrap items-center justify-center gap-4 pt-1">
@@ -3104,7 +3268,7 @@ export default function App() {
                 rel="noopener noreferrer"
                 className="font-semibold text-[#1D4ED8] hover:underline"
               >
-                Facebook Brechó D.J
+                Facebook da Loja
               </a>
             )}
           </div>
@@ -3142,10 +3306,15 @@ export default function App() {
         isAdminMode={isAdminMode && isAdmin}
         inBag={Boolean(activeDetailBagSelection)}
         initialSelectedPartIds={activeDetailBagSelection?.selectedPartIds}
+        whatsappNumber={storeWa.number}
+        storeName={storefront.brandName}
+        productFallbackDesc={storefront.productFallbackDesc}
+        availabilityNote={storefront.availabilityNote}
         onClose={handleCloseDetailModal}
         onSaveBagSelection={handleSaveBagSelection}
         onRemoveFromBag={handleRemoveFromBag}
         onTogglePartSold={handleTogglePartSold}
+        onAdjustStockSize={handleAdjustStockSize}
         onEdit={(target) => {
           handleCloseDetailModal();
           setEditingItem(target);
@@ -3157,6 +3326,8 @@ export default function App() {
       <BagDrawer
         isOpen={isBagOpen}
         items={bagItems}
+        whatsappNumber={storeWa.number}
+        storeName={storefront.brandName}
         onClose={() => setIsBagOpen(false)}
         onRemoveItem={handleRemoveFromBag}
         onClearBag={() => setBagSelections([])}
@@ -3202,7 +3373,10 @@ export default function App() {
         isOpen={isStorefrontEditorOpen}
         initialTab={storefrontEditorTab}
         config={storefront}
-        onClose={() => setIsStorefrontEditorOpen(false)}
+        onClose={() => {
+          applyStorefrontTheme(storefront.theme);
+          setIsStorefrontEditorOpen(false);
+        }}
         onSave={handleSaveStorefront}
       />
 

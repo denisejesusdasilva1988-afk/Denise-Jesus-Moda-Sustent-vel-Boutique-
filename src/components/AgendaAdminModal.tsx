@@ -113,11 +113,11 @@ export const AgendaAdminModal: React.FC<AgendaAdminModalProps> = ({
       aria-modal="true"
       aria-labelledby="agenda-admin-title"
     >
-      <div className="bg-[#FFFDF9] border border-[#E2D9C8] rounded-2xl max-w-3xl w-full max-h-[92dvh] flex flex-col overflow-hidden">
+      <div className="bg-linho-card border border-[#E2D9C8] rounded-2xl max-w-3xl w-full max-h-[92dvh] flex flex-col overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between gap-4 px-5 py-4 sm:px-6 border-b border-[#E2D9C8] shrink-0">
           <div>
-            <h3 id="agenda-admin-title" className="font-serif text-xl sm:text-2xl font-bold text-[#3B4A38]">
+            <h3 id="agenda-admin-title" className="font-serif text-xl sm:text-2xl font-bold text-oliva">
               Agenda de Atendimento Presencial
             </h3>
             <p className="text-xs text-[#666B62]">
@@ -128,22 +128,22 @@ export const AgendaAdminModal: React.FC<AgendaAdminModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Fechar agenda da loja"
-            className="p-2 rounded-lg text-[#666B62] hover:text-[#293527] hover:bg-[#F7F3EB] cursor-pointer"
+            className="p-2 rounded-lg text-[#666B62] hover:text-oliva-escuro hover:bg-linho cursor-pointer"
           >
             <X className="w-5 h-5" aria-hidden="true" />
           </button>
         </div>
 
         {/* Filter & Refresh Bar */}
-        <div className="px-5 py-3 bg-[#F7F3EB] border-b border-[#E2D9C8] flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div className="px-5 py-3 bg-linho border-b border-[#E2D9C8] flex flex-wrap items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => setStatusFilter('ativos')}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
                 statusFilter === 'ativos'
-                  ? 'bg-[#3B4A38] text-white'
-                  : 'bg-white border border-[#E2D9C8] text-[#293527]'
+                  ? 'bg-oliva text-white'
+                  : 'bg-white border border-[#E2D9C8] text-oliva-escuro'
               }`}
             >
               Pendentes &amp; Confirmados
@@ -153,8 +153,8 @@ export const AgendaAdminModal: React.FC<AgendaAdminModalProps> = ({
               onClick={() => setStatusFilter('todos')}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
                 statusFilter === 'todos'
-                  ? 'bg-[#3B4A38] text-white'
-                  : 'bg-white border border-[#E2D9C8] text-[#293527]'
+                  ? 'bg-oliva text-white'
+                  : 'bg-white border border-[#E2D9C8] text-oliva-escuro'
               }`}
             >
               Histórico Completo ({agendamentos.length})
@@ -165,7 +165,7 @@ export const AgendaAdminModal: React.FC<AgendaAdminModalProps> = ({
             type="button"
             onClick={() => void onRefresh()}
             disabled={isLoading}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs font-semibold text-[#293527] hover:bg-[#EAE2D3] disabled:opacity-50 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs font-semibold text-oliva-escuro hover:bg-[#EAE2D3] disabled:opacity-50 cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} aria-hidden="true" />
             <span>Atualizar</span>
@@ -183,9 +183,9 @@ export const AgendaAdminModal: React.FC<AgendaAdminModalProps> = ({
           {isLoading && sortedItems.length === 0 ? (
             <p className="text-sm text-[#666B62] text-center py-8">Carregando agendamentos...</p>
           ) : sortedItems.length === 0 ? (
-            <div className="bg-[#F7F3EB] border border-dashed border-[#E2D9C8] rounded-xl p-8 text-center">
-              <Calendar className="w-8 h-8 text-[#3B4A38] mx-auto mb-2 opacity-70" aria-hidden="true" />
-              <p className="text-sm font-semibold text-[#293527]">
+            <div className="bg-linho border border-dashed border-[#E2D9C8] rounded-xl p-8 text-center">
+              <Calendar className="w-8 h-8 text-oliva mx-auto mb-2 opacity-70" aria-hidden="true" />
+              <p className="text-sm font-semibold text-oliva-escuro">
                 Nenhum agendamento nesta visualização.
               </p>
               <p className="text-xs text-[#666B62] mt-1">
@@ -230,12 +230,12 @@ export const AgendaAdminModal: React.FC<AgendaAdminModalProps> = ({
               return (
                 <div
                   key={ag.id}
-                  className="bg-[#F7F3EB] border border-[#E2D9C8] rounded-xl p-4 space-y-3"
+                  className="bg-linho border border-[#E2D9C8] rounded-xl p-4 space-y-3"
                 >
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-serif text-base font-bold text-[#293527]">
+                        <span className="font-serif text-base font-bold text-oliva-escuro">
                           {ag.clientName}
                         </span>
                         <span className={`px-2.5 py-0.5 rounded-lg border text-[11px] font-bold ${badgeStyle}`}>
@@ -244,11 +244,11 @@ export const AgendaAdminModal: React.FC<AgendaAdminModalProps> = ({
                       </div>
 
                       <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#666B62]">
-                        <span className="inline-flex items-center gap-1 font-semibold text-[#3B4A38]">
+                        <span className="inline-flex items-center gap-1 font-semibold text-oliva">
                           <Calendar className="w-3.5 h-3.5" aria-hidden="true" />
                           {formatDateBr(ag.date)}
                         </span>
-                        <span className="inline-flex items-center gap-1 font-semibold text-[#3B4A38]">
+                        <span className="inline-flex items-center gap-1 font-semibold text-oliva">
                           <Clock className="w-3.5 h-3.5" aria-hidden="true" />
                           {ag.time}
                         </span>
@@ -258,7 +258,7 @@ export const AgendaAdminModal: React.FC<AgendaAdminModalProps> = ({
                   </div>
 
                   {ag.notes && (
-                    <p className="text-xs text-[#2D312B] bg-white border border-[#E2D9C8] rounded-lg px-3 py-2">
+                    <p className="text-xs text-texto bg-white border border-[#E2D9C8] rounded-lg px-3 py-2">
                       <strong>Observação:</strong> {ag.notes}
                     </p>
                   )}
@@ -281,7 +281,7 @@ export const AgendaAdminModal: React.FC<AgendaAdminModalProps> = ({
                           onClick={() =>
                             void runAction(ag.id, () => onUpdateStatus(ag, 'confirmed'))
                           }
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#3B4A38] text-white text-xs font-semibold hover:bg-[#293527] disabled:opacity-50 cursor-pointer"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-oliva text-white text-xs font-semibold hover:bg-oliva-escuro disabled:opacity-50 cursor-pointer"
                         >
                           <Check className="w-3.5 h-3.5" aria-hidden="true" />
                           <span>Confirmar Dia &amp; Horário</span>

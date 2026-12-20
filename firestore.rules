@@ -127,9 +127,20 @@ service cloud.firestore {
         && (parts.size() < 8 || isValidPecaPart(parts[7]));
     }
 
+    function isValidStockBySize(stock) {
+      return stock is list
+        && stock.size() <= 16
+        && (stock.size() == 0 || (
+          stock[0] is map
+          && stock[0].size() == 2
+          && stock[0].size is string && stock[0].size.size() >= 1 && stock[0].size.size() <= 20
+          && stock[0].qty is int && stock[0].qty >= 0 && stock[0].qty <= 9999
+        ));
+    }
+
     function isValidPeca(data) {
       return data.keys().hasAll(['title', 'size', 'price', 'category', 'desc', 'sold', 'media', 'ownerId', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['title', 'size', 'price', 'category', 'desc', 'badgeText', 'sku', 'brand', 'buyCost', 'sold', 'media', 'extraMediaCount', 'parts', 'ownerId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['title', 'size', 'price', 'category', 'desc', 'badgeText', 'sku', 'brand', 'buyCost', 'sold', 'media', 'extraMediaCount', 'parts', 'stockBySize', 'ownerId', 'createdAt', 'updatedAt'])
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 150
         && data.size is string && data.size.size() >= 1 && data.size.size() <= 40
         && data.price is string && data.price.size() >= 1 && data.price.size() <= 30
@@ -158,6 +169,7 @@ service cloud.firestore {
         && (data.media.size() < 15 || isValidMediaItem(data.media[14]))
         && (!('extraMediaCount' in data) || (data.extraMediaCount is int && data.extraMediaCount >= 0 && data.extraMediaCount <= 30))
         && (!('parts' in data) || isValidPartsList(data.parts))
+        && (!('stockBySize' in data) || isValidStockBySize(data.stockBySize))
         && isValidId(data.ownerId)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -252,7 +264,11 @@ service cloud.firestore {
           'catFardos',
           'infoSection',
           'fixedStore',
-          'community'
+          'community',
+          'theme',
+          'contact',
+          'productFallbackDesc',
+          'availabilityNote'
         ])
         && sf.brandName is string && sf.brandName.size() >= 1 && sf.brandName.size() <= 60
         && sf.heroTitle is string && sf.heroTitle.size() >= 1 && sf.heroTitle.size() <= 160
@@ -265,7 +281,11 @@ service cloud.firestore {
         && (!('catFardos' in sf) || isValidCategoryCardConfig(sf.catFardos))
         && isValidInfoSectionConfig(sf.infoSection)
         && (!('fixedStore' in sf) || isValidFixedStoreConfig(sf.fixedStore))
-        && (!('community' in sf) || isValidCommunityConfig(sf.community));
+        && (!('community' in sf) || isValidCommunityConfig(sf.community))
+        && (!('theme' in sf) || (sf.theme is map && sf.theme.size() == 6))
+        && (!('contact' in sf) || (sf.contact is map && sf.contact.size() <= 4))
+        && (!('productFallbackDesc' in sf) || (sf.productFallbackDesc is string && sf.productFallbackDesc.size() <= 180))
+        && (!('availabilityNote' in sf) || (sf.availabilityNote is string && sf.availabilityNote.size() <= 180));
     }
 
     function isValidLojaConfig(data) {
@@ -358,7 +378,7 @@ service cloud.firestore {
         && incoming().ownerId == existing().ownerId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'size', 'price', 'category', 'desc', 'badgeText', 'sku', 'brand', 'buyCost', 'media', 'extraMediaCount', 'parts', 'sold', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'size', 'price', 'category', 'desc', 'badgeText', 'sku', 'brand', 'buyCost', 'media', 'extraMediaCount', 'parts', 'stockBySize', 'sold', 'updatedAt']);
       allow delete: if isValidId(pecaId) && isAdmin();
 
       match /midias/{mediaId} {

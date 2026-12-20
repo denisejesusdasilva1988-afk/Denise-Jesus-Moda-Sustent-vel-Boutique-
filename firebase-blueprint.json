@@ -80,6 +80,10 @@
           "type": "array",
           "description": "Lista opcional de partes quando a peça for um conjunto (máximo 8 partes: parte de cima, parte de baixo, calçado, acessórios, etc., com tamanho, descrição individual, preço e status vendido)"
         },
+        "stockBySize": {
+          "type": "array",
+          "description": "Grade opcional de estoque por tamanho para loja tradicional (máximo 16 itens: { size: string, qty: integer de 0 a 9999 })"
+        },
         "ownerId": {
           "type": "string",
           "minLength": 1,
@@ -113,7 +117,7 @@
         },
         "storefront": {
           "type": "object",
-          "description": "Textos editáveis da vitrine, Novidades da Semana, banner de promoção, kit 4+1, categorias, lotes, fardos e seção de entrega"
+          "description": "Configuração completa e editável da vitrine: textos, cores/paleta do tema, contato (WhatsApp, Instagram, rodapé), descrições padrão de produto, banner de promoção, kit 4+1, categorias, lotes, fardos, loja fixa e entrega"
         },
         "updatedBy": {
           "type": "string",

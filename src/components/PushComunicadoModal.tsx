@@ -91,10 +91,10 @@ export const PushComunicadoModal: React.FC<PushComunicadoModalProps> = ({
       aria-modal="true"
       aria-labelledby="push-comunicado-title"
     >
-      <div className="bg-[#FFFDF9] border border-[#E2D9C8] rounded-2xl max-w-xl w-full max-h-[92dvh] flex flex-col overflow-hidden">
+      <div className="bg-linho-card border border-[#E2D9C8] rounded-2xl max-w-xl w-full max-h-[92dvh] flex flex-col overflow-hidden">
         <div className="flex items-center justify-between gap-4 px-5 py-4 sm:px-6 border-b border-[#E2D9C8] shrink-0">
           <div>
-            <h3 id="push-comunicado-title" className="font-serif text-xl sm:text-2xl font-bold text-[#3B4A38]">
+            <h3 id="push-comunicado-title" className="font-serif text-xl sm:text-2xl font-bold text-oliva">
               Push &amp; Comunicados · Brechó D.J
             </h3>
             <p className="text-xs text-[#666B62]">
@@ -105,7 +105,7 @@ export const PushComunicadoModal: React.FC<PushComunicadoModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Fechar janela de comunicados"
-            className="p-2 rounded-lg text-[#666B62] hover:text-[#293527] hover:bg-[#F7F3EB] cursor-pointer"
+            className="p-2 rounded-lg text-[#666B62] hover:text-oliva-escuro hover:bg-linho cursor-pointer"
           >
             <X className="w-5 h-5" aria-hidden="true" />
           </button>
@@ -113,7 +113,7 @@ export const PushComunicadoModal: React.FC<PushComunicadoModalProps> = ({
 
         <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-4">
           <div>
-            <span className="block text-xs font-semibold text-[#293527] mb-1.5">
+            <span className="block text-xs font-semibold text-oliva-escuro mb-1.5">
               Modelos Rápidos (toque para preencher):
             </span>
             <div className="flex flex-wrap gap-1.5">
@@ -127,7 +127,7 @@ export const PushComunicadoModal: React.FC<PushComunicadoModalProps> = ({
                     setBody(p.body);
                     setTargetHash(p.targetHash);
                   }}
-                  className="px-3 py-1.5 rounded-lg border border-[#E2D9C8] bg-[#F7F3EB] text-[#3B4A38] text-xs font-semibold hover:bg-[#EAE2D3] cursor-pointer"
+                  className="px-3 py-1.5 rounded-lg border border-[#E2D9C8] bg-linho text-oliva text-xs font-semibold hover:bg-[#EAE2D3] cursor-pointer"
                 >
                   {p.label}
                 </button>
@@ -137,14 +137,14 @@ export const PushComunicadoModal: React.FC<PushComunicadoModalProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label htmlFor="push-tag" className="block text-xs font-semibold text-[#293527] mb-1">
+              <label htmlFor="push-tag" className="block text-xs font-semibold text-oliva-escuro mb-1">
                 Tipo do Aviso
               </label>
               <select
                 id="push-tag"
                 value={tag}
                 onChange={(e) => setTag(e.target.value as ComunicadoTag)}
-                className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs text-[#2D312B]"
+                className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs text-texto"
               >
                 <option value="novidades">Novidades da Semana</option>
                 <option value="comunicado">Comunicado da Loja</option>
@@ -153,14 +153,14 @@ export const PushComunicadoModal: React.FC<PushComunicadoModalProps> = ({
             </div>
 
             <div>
-              <label htmlFor="push-target" className="block text-xs font-semibold text-[#293527] mb-1">
+              <label htmlFor="push-target" className="block text-xs font-semibold text-oliva-escuro mb-1">
                 Ao clicar, abrir qual parte?
               </label>
               <select
                 id="push-target"
                 value={targetHash}
                 onChange={(e) => setTargetHash(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs text-[#2D312B]"
+                className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs text-texto"
               >
                 <option value="#vitrine">Novidades da Semana (Vitrine)</option>
                 <option value="#achadinhos">Achadinhos Raros</option>
@@ -171,7 +171,7 @@ export const PushComunicadoModal: React.FC<PushComunicadoModalProps> = ({
           </div>
 
           <div>
-            <label htmlFor="push-title" className="block text-xs font-semibold text-[#293527] mb-1">
+            <label htmlFor="push-title" className="block text-xs font-semibold text-oliva-escuro mb-1">
               Título da Notificação / Comunicado *
             </label>
             <input
@@ -180,12 +180,12 @@ export const PushComunicadoModal: React.FC<PushComunicadoModalProps> = ({
               maxLength={SCHEMA_LIMITS.COMUNICADO_TITLE_MAX}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs font-semibold text-[#2D312B]"
+              className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs font-semibold text-texto"
             />
           </div>
 
           <div>
-            <label htmlFor="push-body" className="block text-xs font-semibold text-[#293527] mb-1">
+            <label htmlFor="push-body" className="block text-xs font-semibold text-oliva-escuro mb-1">
               Mensagem do Comunicado *
             </label>
             <textarea
@@ -194,7 +194,7 @@ export const PushComunicadoModal: React.FC<PushComunicadoModalProps> = ({
               maxLength={SCHEMA_LIMITS.COMUNICADO_BODY_MAX}
               value={body}
               onChange={(e) => setBody(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs text-[#2D312B] resize-none"
+              className="w-full px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs text-texto resize-none"
             />
           </div>
 
@@ -207,7 +207,7 @@ export const PushComunicadoModal: React.FC<PushComunicadoModalProps> = ({
           <button
             type="submit"
             disabled={isSending}
-            className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#3B4A38] text-white text-xs sm:text-sm font-semibold hover:bg-[#293527] disabled:opacity-60 cursor-pointer"
+            className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-oliva text-white text-xs sm:text-sm font-semibold hover:bg-oliva-escuro disabled:opacity-60 cursor-pointer"
           >
             <Send className="w-4 h-4" aria-hidden="true" />
             <span>{isSending ? 'Publicando aviso...' : 'Publicar Comunicado & Disparar Push'}</span>
@@ -215,19 +215,19 @@ export const PushComunicadoModal: React.FC<PushComunicadoModalProps> = ({
 
           {comunicados.length > 0 && (
             <div className="pt-4 border-t border-[#E2D9C8] space-y-2">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-[#293527]">
-                <BellRing className="w-3.5 h-3.5 text-[#3B4A38]" aria-hidden="true" />
+              <div className="flex items-center gap-1.5 text-xs font-bold text-oliva-escuro">
+                <BellRing className="w-3.5 h-3.5 text-oliva" aria-hidden="true" />
                 <span>Avisos Publicados ({comunicados.length})</span>
               </div>
               <div className="space-y-2">
                 {comunicados.map((c) => (
                   <div
                     key={c.id}
-                    className="p-3 rounded-xl bg-[#F7F3EB] border border-[#E2D9C8] flex items-start justify-between gap-3"
+                    className="p-3 rounded-xl bg-linho border border-[#E2D9C8] flex items-start justify-between gap-3"
                   >
                     <div className="min-w-0">
-                      <p className="text-xs font-bold text-[#293527] flex items-center gap-1.5">
-                        <Megaphone className="w-3.5 h-3.5 text-[#3B4A38] shrink-0" aria-hidden="true" />
+                      <p className="text-xs font-bold text-oliva-escuro flex items-center gap-1.5">
+                        <Megaphone className="w-3.5 h-3.5 text-oliva shrink-0" aria-hidden="true" />
                         <span className="truncate">{c.title}</span>
                       </p>
                       <p className="text-[11px] text-[#666B62] mt-0.5 line-clamp-2">{c.body}</p>

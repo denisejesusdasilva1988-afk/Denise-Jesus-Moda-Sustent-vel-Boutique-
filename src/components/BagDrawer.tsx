@@ -16,6 +16,8 @@ export interface ResolvedBagItem {
 interface BagDrawerProps {
   isOpen: boolean;
   items: ResolvedBagItem[];
+  whatsappNumber?: string;
+  storeName?: string;
   onClose: () => void;
   onRemoveItem: (pecaId: string) => void;
   onClearBag: () => void;
@@ -25,6 +27,8 @@ interface BagDrawerProps {
 export const BagDrawer: React.FC<BagDrawerProps> = ({
   isOpen,
   items,
+  whatsappNumber = STORE_INFO.whatsappNumber,
+  storeName,
   onClose,
   onRemoveItem,
   onClearBag,
@@ -63,11 +67,16 @@ export const BagDrawer: React.FC<BagDrawerProps> = ({
     })
     .join('\n');
 
-  const message = giftEarned
-    ? `Olá Denise! Separei ${totalPieces} peças na vitrine (com direito ao Kit 4 Peças = Leve 1 de Brinde!):\n\n${lines}\n\nAinda estão disponíveis?`
-    : `Olá Denise! Gostaria de reservar estas peças da vitrine:\n\n${lines}\n\nAinda estão disponíveis?`;
+  const brandLabel = (storeName || STORE_INFO.brandName).trim();
+  const greeting = brandLabel.toLowerCase().includes('denise')
+    ? 'Olá Denise!'
+    : `Olá! Vim pela vitrine da *${brandLabel}*.`;
 
-  const waLink = buildWhatsAppLink(STORE_INFO.whatsappNumber, message);
+  const message = giftEarned
+    ? `${greeting} Separei ${totalPieces} peças na vitrine (com direito ao Kit 4 Peças = Leve 1 de Brinde!):\n\n${lines}\n\nAinda estão disponíveis?`
+    : `${greeting} Gostaria de reservar estas peças da vitrine:\n\n${lines}\n\nAinda estão disponíveis?`;
+
+  const waLink = buildWhatsAppLink(whatsappNumber, message);
 
   const handleShareBagPhotos = async () => {
     if (isSharingPhotos || items.length === 0) return;
@@ -101,12 +110,12 @@ export const BagDrawer: React.FC<BagDrawerProps> = ({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md bg-[#FFFDF9] h-full border-l border-[#E2D9C8] flex flex-col justify-between p-6"
+        className="w-full max-w-md bg-linho-card h-full border-l border-[#E2D9C8] flex flex-col justify-between p-6"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-4 pb-4 border-b border-[#E2D9C8]">
           <div>
-            <h3 id="bag-drawer-title" className="font-serif text-2xl font-bold text-[#293527]">
+            <h3 id="bag-drawer-title" className="font-serif text-2xl font-bold text-oliva-escuro">
               Minha Sacola
             </h3>
             <p className="text-xs text-[#666B62] tabular-nums">
@@ -117,18 +126,18 @@ export const BagDrawer: React.FC<BagDrawerProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Fechar sacola"
-            className="p-2 rounded-lg text-[#666B62] hover:text-[#293527] hover:bg-[#F7F3EB] cursor-pointer"
+            className="p-2 rounded-lg text-[#666B62] hover:text-oliva-escuro hover:bg-linho cursor-pointer"
           >
             <X className="w-5 h-5" aria-hidden="true" />
           </button>
         </div>
 
         {/* Promo progress */}
-        <div className="my-4 p-3.5 rounded-xl bg-[#FBF5F6] border border-[#F4D0D6] flex items-start gap-2.5 text-xs text-[#293527]">
-          <Gift className="w-4 h-4 text-[#3B4A38] shrink-0 mt-0.5" aria-hidden="true" />
+        <div className="my-4 p-3.5 rounded-xl bg-[#FBF5F6] border border-[#F4D0D6] flex items-start gap-2.5 text-xs text-oliva-escuro">
+          <Gift className="w-4 h-4 text-oliva shrink-0 mt-0.5" aria-hidden="true" />
           <div>
             {giftEarned ? (
-              <p className="font-semibold text-[#3B4A38]">
+              <p className="font-semibold text-oliva">
                 Você completou {totalPieces} peças e garantiu 1 peça de brinde do Kit 4+1!
               </p>
             ) : (
@@ -154,7 +163,7 @@ export const BagDrawer: React.FC<BagDrawerProps> = ({
               return (
                 <div
                   key={entry.peca.id}
-                  className="flex items-start gap-3 p-2.5 rounded-xl bg-[#F7F3EB] border border-[#E2D9C8]"
+                  className="flex items-start gap-3 p-2.5 rounded-xl bg-linho border border-[#E2D9C8]"
                 >
                   <img
                     src={thumb}
@@ -163,17 +172,17 @@ export const BagDrawer: React.FC<BagDrawerProps> = ({
                     className="w-14 h-16 rounded-lg object-cover bg-[#EAE2D3] shrink-0"
                   />
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-semibold text-[#293527] truncate">
+                    <p className="text-sm font-semibold text-oliva-escuro truncate">
                       {entry.peca.title}
                     </p>
                     <p className="text-xs text-[#666B62]">
                       {entry.displaySize} ·{' '}
-                      <span className="font-semibold text-[#3B4A38] tabular-nums">
+                      <span className="font-semibold text-oliva tabular-nums">
                         {entry.displayPrice}
                       </span>
                     </p>
                     {entry.isSet && (
-                      <p className="text-[11px] text-[#3B4A38] mt-1 leading-snug">
+                      <p className="text-[11px] text-oliva mt-1 leading-snug">
                         {entry.isFullSet ? (
                           <span className="font-semibold">
                             Conjunto completo ({entry.selectedParts.length} partes)
@@ -217,9 +226,9 @@ export const BagDrawer: React.FC<BagDrawerProps> = ({
               type="button"
               disabled={isSharingPhotos}
               onClick={handleShareBagPhotos}
-              className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-[#E2D9C8] bg-[#F7F3EB] text-[#293527] text-xs font-semibold hover:bg-[#EAE2D3] transition-colors cursor-pointer disabled:opacity-60"
+              className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-[#E2D9C8] bg-linho text-oliva-escuro text-xs font-semibold hover:bg-[#EAE2D3] transition-colors cursor-pointer disabled:opacity-60"
             >
-              <ImageIcon className="w-4 h-4 text-[#3B4A38]" aria-hidden="true" />
+              <ImageIcon className="w-4 h-4 text-oliva" aria-hidden="true" />
               <span>
                 {isSharingPhotos
                   ? 'Preparando imagens...'
@@ -229,7 +238,7 @@ export const BagDrawer: React.FC<BagDrawerProps> = ({
             <button
               type="button"
               onClick={onClearBag}
-              className="w-full py-2 text-xs font-medium text-[#666B62] hover:text-[#293527] cursor-pointer"
+              className="w-full py-2 text-xs font-medium text-[#666B62] hover:text-oliva-escuro cursor-pointer"
             >
               Limpar Sacola
             </button>

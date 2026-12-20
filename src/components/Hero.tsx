@@ -19,6 +19,7 @@ interface HeroProps {
   slides: VitrineSlide[];
   storefront: StorefrontConfig;
   isAdminMode: boolean;
+  whatsappNumber?: string;
   onOpenVitrineManager: () => void;
   onOpenStorefrontEditor: () => void;
   onToggleSlideSold: (slide: VitrineSlide) => void;
@@ -31,6 +32,7 @@ export const Hero: React.FC<HeroProps> = ({
   slides,
   storefront,
   isAdminMode,
+  whatsappNumber = STORE_INFO.whatsappNumber,
   onOpenVitrineManager,
   onOpenStorefrontEditor,
   onToggleSlideSold,
@@ -79,9 +81,13 @@ export const Hero: React.FC<HeroProps> = ({
 
   const currentSlide = slides[activeSlideIdx] || slides[0];
 
+  const brandLabel = (storefront.brandName || STORE_INFO.brandName).trim();
+  const isDeniseBrand = brandLabel.toLowerCase().includes('denise');
   const generalWhatsLink = buildWhatsAppLink(
-    STORE_INFO.whatsappNumber,
-    'Olá Denise! Vim pela vitrine do brechó e quero ver as peças disponíveis.',
+    whatsappNumber,
+    isDeniseBrand
+      ? 'Olá Denise! Vim pela vitrine do brechó e quero ver as peças disponíveis.'
+      : `Olá! Vim pela vitrine da *${brandLabel}* e quero ver as peças disponíveis.`,
   );
 
   const highlightLeft = storefront.promoHighlightLeft.trim();
@@ -90,7 +96,7 @@ export const Hero: React.FC<HeroProps> = ({
 
   return (
     <section id="topo" className="max-w-[1200px] mx-auto px-4 sm:px-6 pt-5 sm:pt-7 pb-6">
-      <div className="bg-[#FFFDF9] border border-[#E2D9C8] rounded-2xl overflow-hidden">
+      <div className="bg-linho-card border border-[#E2D9C8] rounded-2xl overflow-hidden">
         <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
           {/* Editorial Copy & Brand Mark */}
           <div className="lg:col-span-6 p-6 sm:p-10 lg:p-12 flex flex-col justify-between gap-6">
@@ -106,14 +112,14 @@ export const Hero: React.FC<HeroProps> = ({
                       className="w-full h-full object-contain rounded-xl"
                     />
                   ) : (
-                    <div className="w-full h-full rounded-xl bg-[#F7F3EB] flex items-center justify-center font-serif text-2xl font-bold text-[#3B4A38]">
+                    <div className="w-full h-full rounded-xl bg-linho flex items-center justify-center font-serif text-2xl font-bold text-oliva">
                       DJ
                     </div>
                   )}
                 </div>
                 <div>
                   {storefront.heroEyebrow.trim() && (
-                    <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#3B4A38]">
+                    <p className="text-xs font-semibold uppercase tracking-[0.14em] text-oliva">
                       {storefront.heroEyebrow}
                     </p>
                   )}
@@ -122,7 +128,7 @@ export const Hero: React.FC<HeroProps> = ({
                     {availableCount > 0 && (
                       <>
                         {storefront.heroLocation.trim() ? ' · ' : ''}
-                        <span className="tabular-nums font-medium text-[#293527]">
+                        <span className="tabular-nums font-medium text-oliva-escuro">
                           {availableCount} disponíveis
                         </span>
                       </>
@@ -131,7 +137,7 @@ export const Hero: React.FC<HeroProps> = ({
                 </div>
               </div>
 
-              <h1 className="font-serif text-[clamp(2.1rem,3.6vw,3.35rem)] leading-[1.08] font-bold text-[#293527] text-balance mb-4">
+              <h1 className="font-serif text-[clamp(2.1rem,3.6vw,3.35rem)] leading-[1.08] font-bold text-oliva-escuro text-balance mb-4">
                 {storefront.heroTitle}
               </h1>
 
@@ -144,13 +150,13 @@ export const Hero: React.FC<HeroProps> = ({
 
             <div id="destaque-kit" className="space-y-5">
               {hasHighlight && (
-                <div className="bg-[#FBF5F6] border border-[#F4D0D6] rounded-xl px-4 py-3 text-sm text-[#293527] flex flex-wrap items-center justify-between gap-2">
+                <div className="bg-[#FBF5F6] border border-[#F4D0D6] rounded-xl px-4 py-3 text-sm text-oliva-escuro flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                     {highlightLeft && (
-                      <span className="font-bold text-[#3B4A38]">{highlightLeft}</span>
+                      <span className="font-bold text-oliva">{highlightLeft}</span>
                     )}
                     {highlightLeft && highlightRight && (
-                      <span aria-hidden="true" className="text-[#C5A059]">
+                      <span aria-hidden="true" className="text-dourado">
                         ·
                       </span>
                     )}
@@ -160,7 +166,7 @@ export const Hero: React.FC<HeroProps> = ({
                     <button
                       type="button"
                       onClick={onOpenStorefrontEditor}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-[#C5A059] text-[#3B4A38] text-[11px] font-semibold hover:bg-[#F7F3EB] cursor-pointer shrink-0"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-dourado text-oliva text-[11px] font-semibold hover:bg-linho cursor-pointer shrink-0"
                     >
                       <Pencil className="w-3 h-3" aria-hidden="true" />
                       <span>Editar 4+1</span>
@@ -172,7 +178,7 @@ export const Hero: React.FC<HeroProps> = ({
               <div className="flex flex-wrap items-center gap-3">
                 <a
                   href="#vitrine"
-                  className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-[#3B4A38] text-white text-sm font-semibold hover:bg-[#293527] transition-colors whitespace-nowrap"
+                  className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-oliva text-white text-sm font-semibold hover:bg-oliva-escuro transition-colors whitespace-nowrap"
                 >
                   <Sparkles className="w-4 h-4" aria-hidden="true" />
                   <span>Explorar Vitrine</span>
@@ -190,7 +196,7 @@ export const Hero: React.FC<HeroProps> = ({
                   <button
                     type="button"
                     onClick={onOpenStorefrontEditor}
-                    className="inline-flex items-center justify-center gap-1.5 px-4 py-3 rounded-xl border border-[#C5A059] bg-[#F7F3EB] text-[#293527] text-xs font-semibold hover:bg-[#EAE2D3] transition-colors cursor-pointer whitespace-nowrap"
+                    className="inline-flex items-center justify-center gap-1.5 px-4 py-3 rounded-xl border border-dourado bg-linho text-oliva-escuro text-xs font-semibold hover:bg-[#EAE2D3] transition-colors cursor-pointer whitespace-nowrap"
                   >
                     <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Editar Textos da Capa</span>
@@ -201,8 +207,8 @@ export const Hero: React.FC<HeroProps> = ({
           </div>
 
           {/* Horizontal Showcase Carousel (up to 10 items sliding sideways) */}
-          <div className="lg:col-span-6 bg-[#F7F3EB] border-t lg:border-t-0 lg:border-l border-[#E2D9C8] p-4 sm:p-6 flex flex-col justify-center gap-3">
-            <div className="relative w-full aspect-square max-w-[520px] mx-auto rounded-2xl overflow-hidden bg-[#FFFDF9] border border-[#E2D9C8]">
+          <div className="lg:col-span-6 bg-linho border-t lg:border-t-0 lg:border-l border-[#E2D9C8] p-4 sm:p-6 flex flex-col justify-center gap-3">
+            <div className="relative w-full aspect-square max-w-[520px] mx-auto rounded-2xl overflow-hidden bg-linho-card border border-[#E2D9C8]">
               {slides.length > 0 ? (
                 <div
                   ref={trackRef}
@@ -212,7 +218,7 @@ export const Hero: React.FC<HeroProps> = ({
                   {slides.map((slide) => (
                     <div
                       key={slide.id}
-                      className="w-full h-full shrink-0 snap-center relative bg-[#F7F3EB]"
+                      className="w-full h-full shrink-0 snap-center relative bg-linho"
                     >
                       {!brokenSlides[slide.id] ? (
                         <img
@@ -227,19 +233,19 @@ export const Hero: React.FC<HeroProps> = ({
                           }`}
                         />
                       ) : (
-                        <div className="w-full h-full flex items-center justify-center p-8 text-center bg-[#EAE2D3] text-[#3B4A38] font-serif text-xl">
+                        <div className="w-full h-full flex items-center justify-center p-8 text-center bg-[#EAE2D3] text-oliva font-serif text-xl">
                           Denise Jesus — Garimpo &amp; Brechó
                         </div>
                       )}
 
                       {slide.badgeText && slide.badgeText.trim().length > 0 && (
-                        <span className="absolute top-3 left-3 z-10 px-3 py-1 rounded-lg bg-[#293527]/90 text-[#F7E7C4] border border-[#C5A059] text-xs font-bold tracking-wide">
+                        <span className="absolute top-3 left-3 z-10 px-3 py-1 rounded-lg bg-oliva-escuro/90 text-[#F7E7C4] border border-dourado text-xs font-bold tracking-wide">
                           {slide.badgeText}
                         </span>
                       )}
 
                       {slide.sold && (
-                        <div className="absolute inset-0 bg-[#293527]/55 flex items-center justify-center pointer-events-none z-20">
+                        <div className="absolute inset-0 bg-oliva-escuro/55 flex items-center justify-center pointer-events-none z-20">
                           <span className="bg-[#991B1B] text-white font-bold text-base tracking-[0.16em] px-5 py-2 rounded-lg border-2 border-white -rotate-6">
                             VENDIDO
                           </span>
@@ -249,7 +255,7 @@ export const Hero: React.FC<HeroProps> = ({
                   ))}
                 </div>
               ) : (
-                <div className="w-full h-full flex items-center justify-center p-8 text-center bg-[#EAE2D3] text-[#3B4A38] font-serif text-xl">
+                <div className="w-full h-full flex items-center justify-center p-8 text-center bg-[#EAE2D3] text-oliva font-serif text-xl">
                   Denise Jesus — Garimpo &amp; Brechó
                 </div>
               )}
@@ -260,7 +266,7 @@ export const Hero: React.FC<HeroProps> = ({
                     type="button"
                     onClick={() => scrollToSlide(activeSlideIdx - 1)}
                     aria-label="Destaque anterior"
-                    className="absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-[#293527]/80 text-white flex items-center justify-center hover:bg-[#293527] transition-colors cursor-pointer z-30"
+                    className="absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-oliva-escuro/80 text-white flex items-center justify-center hover:bg-oliva-escuro transition-colors cursor-pointer z-30"
                   >
                     <ChevronLeft className="w-5 h-5" aria-hidden="true" />
                   </button>
@@ -268,7 +274,7 @@ export const Hero: React.FC<HeroProps> = ({
                     type="button"
                     onClick={() => scrollToSlide(activeSlideIdx + 1)}
                     aria-label="Próximo destaque"
-                    className="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-[#293527]/80 text-white flex items-center justify-center hover:bg-[#293527] transition-colors cursor-pointer z-30"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-oliva-escuro/80 text-white flex items-center justify-center hover:bg-oliva-escuro transition-colors cursor-pointer z-30"
                   >
                     <ChevronRight className="w-5 h-5" aria-hidden="true" />
                   </button>
@@ -280,7 +286,7 @@ export const Hero: React.FC<HeroProps> = ({
             <div className="max-w-[520px] w-full mx-auto flex flex-col items-center gap-2">
               <div className="flex items-center justify-center gap-2 text-xs text-[#666B62] font-medium">
                 {slides.length > 0 && (
-                  <span className="tabular-nums text-[#3B4A38] font-semibold">
+                  <span className="tabular-nums text-oliva font-semibold">
                     {activeSlideIdx + 1}/{slides.length}
                   </span>
                 )}
@@ -304,8 +310,8 @@ export const Hero: React.FC<HeroProps> = ({
                       onClick={() => scrollToSlide(idx)}
                       className={`h-2 rounded-full transition-all cursor-pointer ${
                         idx === activeSlideIdx
-                          ? 'w-6 bg-[#3B4A38]'
-                          : 'w-2 bg-[#C5A059]/60 hover:bg-[#3B4A38]/60'
+                          ? 'w-6 bg-oliva'
+                          : 'w-2 bg-dourado/60 hover:bg-oliva/60'
                       }`}
                     />
                   ))}
@@ -317,7 +323,7 @@ export const Hero: React.FC<HeroProps> = ({
                   <button
                     type="button"
                     onClick={onOpenVitrineManager}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-[#3B4A38] bg-[#FFFDF9] text-[#3B4A38] text-xs font-semibold hover:bg-[#3B4A38] hover:text-white transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-oliva bg-linho-card text-oliva text-xs font-semibold hover:bg-oliva hover:text-white transition-colors cursor-pointer"
                   >
                     <Images className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>

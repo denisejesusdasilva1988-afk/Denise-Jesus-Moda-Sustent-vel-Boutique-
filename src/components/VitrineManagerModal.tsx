@@ -150,10 +150,10 @@ export const VitrineManagerModal: React.FC<VitrineManagerModalProps> = ({
       aria-modal="true"
       aria-labelledby="vitrine-manager-title"
     >
-      <div className="bg-[#FFFDF9] border border-[#E2D9C8] rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6">
+      <div className="bg-linho-card border border-[#E2D9C8] rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6">
         <div className="flex items-start justify-between gap-4 mb-5">
           <div>
-            <h3 id="vitrine-manager-title" className="font-serif text-2xl font-bold text-[#3B4A38]">
+            <h3 id="vitrine-manager-title" className="font-serif text-2xl font-bold text-oliva">
               Imagens da Vitrine (até 10 itens)
             </h3>
             <p className="text-xs text-[#666B62] mt-1 leading-relaxed">
@@ -166,7 +166,7 @@ export const VitrineManagerModal: React.FC<VitrineManagerModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Fechar gerenciador da vitrine"
-            className="p-2 rounded-lg text-[#666B62] hover:text-[#293527] hover:bg-[#F7F3EB] cursor-pointer"
+            className="p-2 rounded-lg text-[#666B62] hover:text-oliva-escuro hover:bg-linho cursor-pointer"
           >
             <X className="w-5 h-5" aria-hidden="true" />
           </button>
@@ -196,7 +196,7 @@ export const VitrineManagerModal: React.FC<VitrineManagerModalProps> = ({
             return (
               <div
                 key={slotId}
-                className="bg-[#F7F3EB] border border-[#E2D9C8] rounded-xl p-4 flex flex-col sm:flex-row gap-4 items-start"
+                className="bg-linho border border-[#E2D9C8] rounded-xl p-4 flex flex-col sm:flex-row gap-4 items-start"
               >
                 <div className="relative w-24 h-24 rounded-xl bg-[#EAE2D3] border border-[#E2D9C8] overflow-hidden shrink-0 flex items-center justify-center">
                   {activeSlide ? (
@@ -208,7 +208,7 @@ export const VitrineManagerModal: React.FC<VitrineManagerModalProps> = ({
                         className="w-full h-full object-cover"
                       />
                       {currentSold && (
-                        <div className="absolute inset-0 bg-[#293527]/60 flex items-center justify-center">
+                        <div className="absolute inset-0 bg-oliva-escuro/60 flex items-center justify-center">
                           <span className="bg-[#991B1B] text-white text-[10px] font-bold px-1.5 py-0.5 rounded">
                             VENDIDO
                           </span>
@@ -224,7 +224,7 @@ export const VitrineManagerModal: React.FC<VitrineManagerModalProps> = ({
 
                 <div className="flex-1 w-full space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-[#293527]">
+                    <span className="text-xs font-bold text-oliva-escuro">
                       Item {order} {order === 1 ? '(Capa principal)' : ''}
                     </span>
                     <span className="text-[11px] text-[#666B62]">
@@ -250,14 +250,14 @@ export const VitrineManagerModal: React.FC<VitrineManagerModalProps> = ({
                         setBadgeDrafts((prev) => ({ ...prev, [slotId]: e.target.value }))
                       }
                       placeholder="Texto na imagem (ex: Achadinho Raro)"
-                      className="flex-1 min-w-[160px] px-3 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs text-[#2D312B] focus:outline-none focus:border-[#3B4A38]"
+                      className="flex-1 min-w-[160px] px-3 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs text-texto focus:outline-none focus:border-oliva"
                     />
                     <button
                       type="button"
                       onClick={() =>
                         setBadgeDrafts((prev) => ({ ...prev, [slotId]: 'Achadinho Raro' }))
                       }
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FFFDF9] border border-[#C5A059] text-[#3B4A38] text-[11px] font-semibold hover:bg-[#EAE2D3] cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-linho-card border border-dourado text-oliva text-[11px] font-semibold hover:bg-[#EAE2D3] cursor-pointer"
                     >
                       <Tag className="w-3 h-3" aria-hidden="true" />
                       <span>Achadinho Raro</span>
@@ -273,7 +273,7 @@ export const VitrineManagerModal: React.FC<VitrineManagerModalProps> = ({
                         setCaptionDrafts((prev) => ({ ...prev, [slotId]: e.target.value }))
                       }
                       placeholder="Legenda ou aviso opcional"
-                      className="flex-1 px-3 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs text-[#2D312B] focus:outline-none focus:border-[#3B4A38]"
+                      className="flex-1 px-3 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs text-texto focus:outline-none focus:border-oliva"
                     />
                     {activeSlide && (
                       <button
@@ -290,7 +290,7 @@ export const VitrineManagerModal: React.FC<VitrineManagerModalProps> = ({
                           )
                         }
                         title="Salvar textos"
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#EAE2D3] text-[#293527] text-xs font-semibold hover:bg-[#E2D9C8] disabled:opacity-60 cursor-pointer"
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#EAE2D3] text-oliva-escuro text-xs font-semibold hover:bg-[#E2D9C8] disabled:opacity-60 cursor-pointer"
                       >
                         <Save className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>Salvar</span>
@@ -299,7 +299,7 @@ export const VitrineManagerModal: React.FC<VitrineManagerModalProps> = ({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
-                    <label className="relative inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#3B4A38] text-white text-xs font-semibold hover:bg-[#293527] transition-colors cursor-pointer">
+                    <label className="relative inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-oliva text-white text-xs font-semibold hover:bg-oliva-escuro transition-colors cursor-pointer">
                       <ImagePlus className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>
                         {isBusy
@@ -377,7 +377,7 @@ export const VitrineManagerModal: React.FC<VitrineManagerModalProps> = ({
                         type="button"
                         disabled={isBusy}
                         onClick={() => handleRestore(slotId)}
-                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#FFFDF9] text-[#3B4A38] border border-[#E2D9C8] text-xs font-semibold hover:bg-[#EAE2D3] disabled:opacity-60 cursor-pointer"
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-linho-card text-oliva border border-[#E2D9C8] text-xs font-semibold hover:bg-[#EAE2D3] disabled:opacity-60 cursor-pointer"
                       >
                         <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>Restaurar Padrão</span>
@@ -394,7 +394,7 @@ export const VitrineManagerModal: React.FC<VitrineManagerModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="px-5 py-2.5 rounded-xl bg-[#3B4A38] text-white text-sm font-semibold hover:bg-[#293527] transition-colors cursor-pointer"
+            className="px-5 py-2.5 rounded-xl bg-oliva text-white text-sm font-semibold hover:bg-oliva-escuro transition-colors cursor-pointer"
           >
             Concluir
           </button>

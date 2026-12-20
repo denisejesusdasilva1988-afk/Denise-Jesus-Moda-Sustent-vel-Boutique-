@@ -4,8 +4,10 @@ import {
   ImagePlus,
   Layers,
   Link as LinkIcon,
+  Minus,
   Plus,
   RotateCcw,
+  Star,
   Tag,
   Trash2,
   Video,
@@ -19,6 +21,8 @@ import {
   PecaCategory,
   PecaPart,
   SCHEMA_LIMITS,
+  SIZE_PRESETS,
+  SizeStockItem,
 } from '../types';
 import {
   compressImageToDataUrl,
@@ -48,6 +52,7 @@ interface PecaFormModalProps {
     buyCost: string;
     media: MediaItem[];
     parts: PecaPart[];
+    stockBySize: SizeStockItem[];
     sold: boolean;
   }) => Promise<void>;
   saveProgressText?: string | null;
@@ -78,6 +83,9 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
   const [buyCost, setBuyCost] = useState('');
   const [media, setMedia] = useState<MediaItem[]>([]);
   const [isSetMode, setIsSetMode] = useState(false);
+  const [isStockMode, setIsStockMode] = useState(false);
+  const [stockBySize, setStockBySize] = useState<SizeStockItem[]>([]);
+  const [customSizeInput, setCustomSizeInput] = useState('');
   const [autoSyncSetPrice, setAutoSyncSetPrice] = useState(true);
   const [parts, setParts] = useState<PecaPart[]>([]);
   const [videoUrlInput, setVideoUrlInput] = useState('');
@@ -98,6 +106,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
     if (!isOpen) return;
     if (editingItem) {
       const existingParts = Array.isArray(editingItem.parts) ? editingItem.parts : [];
+      const existingStock = Array.isArray(editingItem.stockBySize) ? editingItem.stockBySize : [];
       setTitle(editingItem.title);
       setSize(editingItem.size);
       setPrice(editingItem.price);
@@ -110,6 +119,8 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
       setMedia(editingItem.media || []);
       setIsSetMode(existingParts.length > 0);
       setParts(existingParts.map((p) => ({ ...p })));
+      setIsStockMode(existingParts.length === 0 && existingStock.length > 0);
+      setStockBySize(existingStock.map((s) => ({ size: s.size, qty: s.qty })));
       setAutoSyncSetPrice(false);
     } else {
       setTitle('');
@@ -123,9 +134,12 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
       setBuyCost('');
       setMedia([]);
       setIsSetMode(false);
+      setIsStockMode(false);
+      setStockBySize([]);
       setParts([]);
       setAutoSyncSetPrice(true);
     }
+    setCustomSizeInput('');
     setVideoUrlInput('');
     setErrorMsg(null);
     setShowConvertToSingleHint(false);
@@ -172,6 +186,12 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
     () => media.filter((m) => m.type === 'video' && m.src.startsWith('data:video/')).length,
     [media],
   );
+
+  const coverPhotoIdx = useMemo(() => {
+    if (media.length === 0) return -1;
+    const firstImg = media.findIndex((m) => m.type === 'image');
+    return firstImg !== -1 ? firstImg : 0;
+  }, [media]);
 
   if (!isOpen) return null;
 
@@ -455,6 +475,44 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
     setMedia((prev) => prev.filter((_, idx) => idx !== index));
   };
 
+  const handleSetCoverMedia = (index: number) => {
+    setMedia((prev) => {
+      if (index <= 0 || index >= prev.length) return prev;
+      const chosen = prev[index];
+      const rest = prev.filter((_, idx) => idx !== index);
+      return [chosen, ...rest];
+    });
+  };
+
+  const handleToggleStockSize = (rawLabel: string) => {
+    const label = rawLabel.trim().slice(0, SCHEMA_LIMITS.STOCK_SIZE_LABEL_MAX);
+    if (!label) return;
+    setStockBySize((prev) => {
+      const existingIdx = prev.findIndex((s) => s.size.toLowerCase() === label.toLowerCase());
+      if (existingIdx !== -1) {
+        return prev.filter((_, i) => i !== existingIdx);
+      }
+      if (prev.length >= SCHEMA_LIMITS.STOCK_BY_SIZE_MAX) return prev;
+      return [...prev, { size: label, qty: 1 }];
+    });
+  };
+
+  const handleAddCustomSize = () => {
+    const clean = customSizeInput.trim().slice(0, SCHEMA_LIMITS.STOCK_SIZE_LABEL_MAX);
+    if (!clean) return;
+    setStockBySize((prev) => {
+      if (prev.some((s) => s.size.toLowerCase() === clean.toLowerCase())) return prev;
+      if (prev.length >= SCHEMA_LIMITS.STOCK_BY_SIZE_MAX) return prev;
+      return [...prev, { size: clean, qty: 1 }];
+    });
+    setCustomSizeInput('');
+  };
+
+  const handleUpdateStockQty = (index: number, nextQty: number) => {
+    const safeQty = Math.max(0, Math.min(SCHEMA_LIMITS.STOCK_QTY_MAX, Math.trunc(nextQty || 0)));
+    setStockBySize((prev) => prev.map((entry, idx) => (idx === index ? { ...entry, qty: safeQty } : entry)));
+  };
+
   const submitWithMode = async (useSetMode: boolean) => {
     const cleanTitle = title.trim().slice(0, SCHEMA_LIMITS.TITLE_MAX);
     const cleanDesc = desc.trim().slice(0, SCHEMA_LIMITS.DESC_MAX);
@@ -546,11 +604,33 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
         })
       : workingMedia.map((m) => ({ type: m.type, src: m.src }));
 
+    const finalStock: SizeStockItem[] =
+      !useSetMode && isStockMode
+        ? stockBySize
+            .map((s) => ({
+              size: s.size.trim().slice(0, SCHEMA_LIMITS.STOCK_SIZE_LABEL_MAX),
+              qty: Math.max(0, Math.min(SCHEMA_LIMITS.STOCK_QTY_MAX, Math.trunc(Number(s.qty) || 0))),
+            }))
+            .filter((s) => s.size.length > 0)
+            .slice(0, SCHEMA_LIMITS.STOCK_BY_SIZE_MAX)
+        : [];
+
+    const derivedStockSizes = finalStock.map((s) => s.size).join(', ');
+    const cleanSizeWithStock = (
+      finalStock.length > 0 ? derivedStockSizes : cleanSize
+    ).slice(0, SCHEMA_LIMITS.SIZE_MAX);
+
     const safeSku = sku.trim().slice(0, SCHEMA_LIMITS.SKU_MAX);
     const safeBrand = brand.trim().slice(0, SCHEMA_LIMITS.BRAND_MAX);
     const safeBuyCost = buyCost.trim().slice(0, SCHEMA_LIMITS.BUY_COST_MAX);
     const nextSold =
-      finalParts.length > 0 ? finalParts.every((p) => p.sold) : editingItem ? editingItem.sold : false;
+      finalParts.length > 0
+        ? finalParts.every((p) => p.sold)
+        : finalStock.length > 0
+          ? finalStock.reduce((acc, s) => acc + s.qty, 0) <= 0
+          : editingItem
+            ? editingItem.sold
+            : false;
 
     setErrorMsg(null);
     setShowConvertToSingleHint(false);
@@ -559,7 +639,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
     try {
       await onSave({
         title: cleanTitle,
-        size: cleanSize,
+        size: cleanSizeWithStock,
         price: cleanPrice,
         category,
         desc: cleanDesc,
@@ -569,6 +649,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
         buyCost: safeBuyCost,
         media: finalMedia,
         parts: finalParts,
+        stockBySize: finalStock,
         sold: nextSold,
       });
       onClose();
@@ -622,9 +703,9 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
       aria-modal="true"
       aria-labelledby="peca-modal-title"
     >
-      <div className="bg-[#FFFDF9] border border-[#E2D9C8] rounded-2xl max-w-xl w-full max-h-[92dvh] sm:max-h-[90vh] flex flex-col overflow-hidden">
-        <div className="flex items-center justify-between gap-4 px-5 py-4 sm:px-6 border-b border-[#E2D9C8] bg-[#FFFDF9] shrink-0">
-          <h3 id="peca-modal-title" className="font-serif text-xl sm:text-2xl font-bold text-[#3B4A38]">
+      <div className="bg-linho-card border border-[#E2D9C8] rounded-2xl max-w-xl w-full max-h-[92dvh] sm:max-h-[90vh] flex flex-col overflow-hidden">
+        <div className="flex items-center justify-between gap-4 px-5 py-4 sm:px-6 border-b border-[#E2D9C8] bg-linho-card shrink-0">
+          <h3 id="peca-modal-title" className="font-serif text-xl sm:text-2xl font-bold text-oliva">
             {editingItem
               ? isSetMode
                 ? 'Editar Conjunto da Vitrine'
@@ -635,7 +716,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Fechar janela"
-            className="p-2 rounded-lg text-[#666B62] hover:text-[#293527] hover:bg-[#F7F3EB] cursor-pointer"
+            className="p-2 rounded-lg text-[#666B62] hover:text-oliva-escuro hover:bg-linho cursor-pointer"
           >
             <X className="w-5 h-5" aria-hidden="true" />
           </button>
@@ -643,43 +724,70 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
 
         <form id="peca-form" onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-4">
           {/* Tipo de Anúncio: Peça Única vs Conjunto */}
-          <div className="bg-[#F7F3EB] border border-[#E2D9C8] rounded-xl p-3">
-            <p className="text-xs font-semibold text-[#293527] mb-2 flex items-center gap-1.5">
-              <Layers className="w-3.5 h-3.5 text-[#3B4A38]" aria-hidden="true" />
+          <div className="bg-linho border border-[#E2D9C8] rounded-xl p-3">
+            <p className="text-xs font-semibold text-oliva-escuro mb-2 flex items-center gap-1.5">
+              <Layers className="w-3.5 h-3.5 text-oliva" aria-hidden="true" />
               <span>O que você está cadastrando?</span>
             </p>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
               <button
                 type="button"
                 onClick={() => {
                   setIsSetMode(false);
+                  setIsStockMode(false);
                   setShowConvertToSingleHint(false);
                   setErrorMsg(null);
                 }}
-                className={`py-2 px-3 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
-                  !isSetMode
-                    ? 'bg-[#3B4A38] border-[#3B4A38] text-white'
-                    : 'bg-white border-[#E2D9C8] text-[#293527] hover:bg-[#EAE2D3]'
+                className={`py-2 px-2 rounded-lg text-[11px] sm:text-xs font-semibold border transition-colors cursor-pointer ${
+                  !isSetMode && !isStockMode
+                    ? 'bg-oliva border-oliva text-white'
+                    : 'bg-white border-[#E2D9C8] text-oliva-escuro hover:bg-[#EAE2D3]'
                 }`}
               >
                 Peça Única
               </button>
               <button
                 type="button"
-                onClick={handleEnableSetMode}
-                className={`py-2 px-3 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
-                  isSetMode
-                    ? 'bg-[#3B4A38] border-[#3B4A38] text-white'
-                    : 'bg-white border-[#E2D9C8] text-[#293527] hover:bg-[#EAE2D3]'
+                onClick={() => {
+                  setIsSetMode(false);
+                  setIsStockMode(true);
+                  setShowConvertToSingleHint(false);
+                  setErrorMsg(null);
+                  if (stockBySize.length === 0) {
+                    setStockBySize([
+                      { size: 'P', qty: 1 },
+                      { size: 'M', qty: 1 },
+                      { size: 'G', qty: 1 },
+                    ]);
+                  }
+                }}
+                className={`py-2 px-2 rounded-lg text-[11px] sm:text-xs font-semibold border transition-colors cursor-pointer ${
+                  !isSetMode && isStockMode
+                    ? 'bg-oliva border-oliva text-white'
+                    : 'bg-white border-[#E2D9C8] text-oliva-escuro hover:bg-[#EAE2D3]'
                 }`}
               >
-                Conjunto (2+ peças)
+                Grade / Estoque
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsStockMode(false);
+                  handleEnableSetMode();
+                }}
+                className={`py-2 px-2 rounded-lg text-[11px] sm:text-xs font-semibold border transition-colors cursor-pointer ${
+                  isSetMode
+                    ? 'bg-oliva border-oliva text-white'
+                    : 'bg-white border-[#E2D9C8] text-oliva-escuro hover:bg-[#EAE2D3]'
+                }`}
+              >
+                Conjunto (2+)
               </button>
             </div>
           </div>
 
           <div>
-            <label htmlFor="peca-title" className="block text-xs font-semibold text-[#293527] mb-1.5">
+            <label htmlFor="peca-title" className="block text-xs font-semibold text-oliva-escuro mb-1.5">
               {isSetMode ? 'Nome do Conjunto / Look *' : 'Nome da Peça *'}
             </label>
             <input
@@ -693,17 +801,131 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
                   ? 'Ex: Look Verão (Blusa + Short) ou Conjunto Zara'
                   : 'Ex: Bolsa La Spezia em Couro ou Vestido Midi'
               }
-              className="w-full px-3.5 py-2.5 rounded-xl border border-[#E2D9C8] bg-white text-sm text-[#2D312B] focus:outline-none focus:border-[#3B4A38]"
+              className="w-full px-3.5 py-2.5 rounded-xl border border-[#E2D9C8] bg-white text-sm text-texto focus:outline-none focus:border-oliva"
               required
             />
           </div>
 
-          {/* Partes do Conjunto — logo após o título para preencher rápido */}
-          {isSetMode && (
-            <div className="bg-[#F7F3EB] border border-[#C5A059] rounded-xl p-3.5 space-y-3">
+          {/* Estoque por Tamanho (Loja de Roupa Tradicional) */}
+          {!isSetMode && isStockMode && (
+            <div className="bg-linho border border-dourado rounded-xl p-3.5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <p className="text-xs font-bold text-[#293527]">
+                  <p className="text-xs font-bold text-oliva-escuro">
+                    Estoque por Tamanho ({stockBySize.reduce((a, s) => a + s.qty, 0)} un. no total)
+                  </p>
+                  <p className="text-[11px] text-[#666B62]">
+                    Toque nos tamanhos disponíveis (PP ao Plus Size/50) e ajuste a quantidade de cada um.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {SIZE_PRESETS.map((preset) => {
+                  const active = stockBySize.some(
+                    (s) => s.size.toLowerCase() === preset.toLowerCase(),
+                  );
+                  return (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => handleToggleStockSize(preset)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-oliva border-oliva text-white'
+                          : 'bg-white border-[#E2D9C8] text-oliva-escuro hover:bg-[#EAE2D3]'
+                      }`}
+                    >
+                      {preset}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  maxLength={SCHEMA_LIMITS.STOCK_SIZE_LABEL_MAX}
+                  value={customSizeInput}
+                  onChange={(e) => setCustomSizeInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddCustomSize();
+                    }
+                  }}
+                  placeholder="Outro tamanho (ex: Extra G, 52, Infantil 8)"
+                  className="flex-1 px-3 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs text-texto focus:outline-none focus:border-oliva"
+                />
+                <button
+                  type="button"
+                  onClick={handleAddCustomSize}
+                  className="px-3 py-1.5 rounded-lg bg-[#EAE2D3] text-oliva-escuro text-xs font-semibold hover:bg-[#E2D9C8] cursor-pointer whitespace-nowrap"
+                >
+                  + Adicionar
+                </button>
+              </div>
+
+              {stockBySize.length > 0 && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {stockBySize.map((entry, idx) => (
+                    <div
+                      key={`${entry.size}-${idx}`}
+                      className="flex items-center justify-between gap-2 p-2 rounded-lg border border-[#E2D9C8] bg-white"
+                    >
+                      <span className="text-xs font-bold text-oliva-escuro truncate">
+                        {entry.size}
+                      </span>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleUpdateStockQty(idx, entry.qty - 1)}
+                          aria-label={`Diminuir estoque de ${entry.size}`}
+                          className="w-7 h-7 rounded-lg bg-linho border border-[#E2D9C8] text-oliva-escuro flex items-center justify-center hover:bg-[#EAE2D3] cursor-pointer"
+                        >
+                          <Minus className="w-3 h-3" aria-hidden="true" />
+                        </button>
+                        <input
+                          type="number"
+                          min={0}
+                          max={SCHEMA_LIMITS.STOCK_QTY_MAX}
+                          value={entry.qty}
+                          onChange={(e) => handleUpdateStockQty(idx, Number(e.target.value))}
+                          aria-label={`Quantidade de ${entry.size}`}
+                          className="w-12 h-7 text-center rounded-lg border border-[#E2D9C8] text-xs font-bold text-texto tabular-nums"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleUpdateStockQty(idx, entry.qty + 1)}
+                          aria-label={`Aumentar estoque de ${entry.size}`}
+                          className="w-7 h-7 rounded-lg bg-linho border border-[#E2D9C8] text-oliva-escuro flex items-center justify-center hover:bg-[#EAE2D3] cursor-pointer"
+                        >
+                          <Plus className="w-3 h-3" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setStockBySize((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                          aria-label={`Remover tamanho ${entry.size}`}
+                          className="w-7 h-7 rounded-lg text-[#991B1B] hover:bg-[#FEE2E2] flex items-center justify-center cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" aria-hidden="true" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Partes do Conjunto — logo após o título para preencher rápido */}
+          {isSetMode && (
+            <div className="bg-linho border border-dourado rounded-xl p-3.5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-bold text-oliva-escuro">
                     Peças do Conjunto ({parts.length}/{SCHEMA_LIMITS.PARTS_MAX_ITEMS})
                   </p>
                   <p className="text-[11px] text-[#666B62]">
@@ -721,7 +943,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
                     type="button"
                     onClick={() => handleAddPart(preset)}
                     disabled={parts.length >= SCHEMA_LIMITS.PARTS_MAX_ITEMS}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-[#E2D9C8] text-[11px] font-semibold text-[#3B4A38] hover:bg-[#EAE2D3] disabled:opacity-50 cursor-pointer"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-[#E2D9C8] text-[11px] font-semibold text-oliva hover:bg-[#EAE2D3] disabled:opacity-50 cursor-pointer"
                   >
                     <Plus className="w-3 h-3" aria-hidden="true" />
                     <span>{preset}</span>
@@ -741,7 +963,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
                     }`}
                   >
                     <div className="flex items-center gap-2">
-                      <span className="text-[11px] font-bold text-[#3B4A38] shrink-0">
+                      <span className="text-[11px] font-bold text-oliva shrink-0">
                         {idx + 1}ª
                       </span>
                       <input
@@ -751,7 +973,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
                         onChange={(e) => handleUpdatePart(idx, { name: e.target.value })}
                         placeholder={`Nome (ex: Blusa, Saia, Sandália...)`}
                         aria-label={`Nome da parte ${idx + 1}`}
-                        className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs text-[#2D312B] focus:outline-none focus:border-[#3B4A38]"
+                        className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs text-texto focus:outline-none focus:border-oliva"
                       />
                       <button
                         type="button"
@@ -797,7 +1019,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
                         onChange={(e) => handleUpdatePart(idx, { size: e.target.value })}
                         placeholder="Tamanho (ex: M, 37)"
                         aria-label={`Tamanho da parte ${idx + 1}`}
-                        className="px-2.5 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs text-[#2D312B] focus:outline-none focus:border-[#3B4A38]"
+                        className="px-2.5 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs text-texto focus:outline-none focus:border-oliva"
                       />
                       <input
                         type="text"
@@ -806,7 +1028,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
                         onChange={(e) => handleUpdatePart(idx, { price: e.target.value })}
                         placeholder="Preço (ex: R$ 20,00)"
                         aria-label={`Preço da parte ${idx + 1}`}
-                        className="px-2.5 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs text-[#2D312B] tabular-nums focus:outline-none focus:border-[#3B4A38]"
+                        className="px-2.5 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs text-texto tabular-nums focus:outline-none focus:border-oliva"
                       />
                     </div>
 
@@ -817,12 +1039,12 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
                       onChange={(e) => handleUpdatePart(idx, { desc: e.target.value })}
                       placeholder="Detalhe dessa peça (cor, tecido — opcional)"
                       aria-label={`Descrição da parte ${idx + 1}`}
-                      className="w-full px-2.5 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs text-[#2D312B] focus:outline-none focus:border-[#3B4A38]"
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs text-texto focus:outline-none focus:border-oliva"
                     />
 
                     {/* Fotos individuais desta parte */}
                     <div className="pt-1 flex flex-wrap items-center gap-2">
-                      <label className="relative inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-dashed border-[#3B4A38] bg-[#F7F3EB] text-[#3B4A38] text-[11px] font-semibold hover:bg-[#EAE2D3] cursor-pointer">
+                      <label className="relative inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-dashed border-oliva bg-linho text-oliva text-[11px] font-semibold hover:bg-[#EAE2D3] cursor-pointer">
                         <ImagePlus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                         <span>+ Foto desta peça</span>
                         <input
@@ -838,32 +1060,48 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
                       {media
                         .map((m, mIdx) => ({ m, mIdx }))
                         .filter(({ m }) => m.partId === part.id)
-                        .map(({ m, mIdx }) => (
-                          <div
-                            key={`${part.id}-thumb-${mIdx}`}
-                            className="relative w-10 h-12 rounded-lg overflow-hidden border border-[#E2D9C8] bg-[#EAE2D3]"
-                          >
-                            {m.type === 'image' ? (
-                              <img
-                                src={m.src}
-                                alt={part.name || `Foto ${mIdx + 1}`}
-                                className="w-full h-full object-cover"
-                              />
-                            ) : (
-                              <div className="w-full h-full flex items-center justify-center bg-[#293527] text-white">
-                                <Video className="w-3.5 h-3.5" aria-hidden="true" />
-                              </div>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveMedia(mIdx)}
-                              aria-label="Remover foto desta parte"
-                              className="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-black/75 text-white flex items-center justify-center hover:bg-[#991B1B] cursor-pointer"
+                        .map(({ m, mIdx }) => {
+                          const isPartPhotoCover = mIdx === coverPhotoIdx;
+                          return (
+                            <div
+                              key={`${part.id}-thumb-${mIdx}`}
+                              className={`relative w-10 h-12 rounded-lg overflow-hidden bg-[#EAE2D3] ${
+                                isPartPhotoCover
+                                  ? 'border-2 border-dourado'
+                                  : 'border border-[#E2D9C8]'
+                              }`}
                             >
-                              <X className="w-2.5 h-2.5" aria-hidden="true" />
-                            </button>
-                          </div>
-                        ))}
+                              {m.type === 'image' ? (
+                                <img
+                                  src={m.src}
+                                  alt={part.name || `Foto ${mIdx + 1}`}
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                <div className="w-full h-full flex items-center justify-center bg-oliva-escuro text-white">
+                                  <Video className="w-3.5 h-3.5" aria-hidden="true" />
+                                </div>
+                              )}
+                              {isPartPhotoCover && (
+                                <span
+                                  title="Esta foto é a capa da vitrine"
+                                  aria-label="Foto atual da capa da vitrine"
+                                  className="absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-oliva-escuro/90 text-[#F7E7C4] flex items-center justify-center"
+                                >
+                                  <Star className="w-2.5 h-2.5 fill-current" aria-hidden="true" />
+                                </span>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveMedia(mIdx)}
+                                aria-label="Remover foto desta parte"
+                                className="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-black/75 text-white flex items-center justify-center hover:bg-[#991B1B] cursor-pointer"
+                              >
+                                <X className="w-2.5 h-2.5" aria-hidden="true" />
+                              </button>
+                            </div>
+                          );
+                        })}
                     </div>
                   </div>
                 ))}
@@ -873,7 +1111,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
                 type="button"
                 onClick={() => handleAddPart('')}
                 disabled={parts.length >= SCHEMA_LIMITS.PARTS_MAX_ITEMS}
-                className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg border border-dashed border-[#3B4A38] bg-white text-xs font-semibold text-[#3B4A38] hover:bg-[#EAE2D3] disabled:opacity-50 cursor-pointer"
+                className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg border border-dashed border-oliva bg-white text-xs font-semibold text-oliva hover:bg-[#EAE2D3] disabled:opacity-50 cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Adicionar Mais Uma Peça ao Conjunto</span>
@@ -883,7 +1121,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label htmlFor="peca-size" className="block text-xs font-semibold text-[#293527] mb-1.5">
+              <label htmlFor="peca-size" className="block text-xs font-semibold text-oliva-escuro mb-1.5">
                 {isSetMode ? 'Tamanhos (opcional)' : 'Tamanho'}
               </label>
               <input
@@ -893,13 +1131,13 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
                 value={size}
                 onChange={(e) => setSize(e.target.value)}
                 placeholder={isSetMode ? 'Preenche sozinho' : 'Ex: Tam. M ou Único'}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-[#E2D9C8] bg-white text-sm text-[#2D312B] focus:outline-none focus:border-[#3B4A38]"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[#E2D9C8] bg-white text-sm text-texto focus:outline-none focus:border-oliva"
               />
             </div>
 
             <div>
               <div className="flex items-center justify-between gap-1 mb-1.5">
-                <label htmlFor="peca-price" className="block text-xs font-semibold text-[#293527]">
+                <label htmlFor="peca-price" className="block text-xs font-semibold text-oliva-escuro">
                   {isSetMode ? 'Preço Completo' : 'Preço'}
                 </label>
                 {isSetMode && !autoSyncSetPrice && partsTotalPrice && (
@@ -909,7 +1147,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
                       setAutoSyncSetPrice(true);
                       setPrice(partsTotalPrice);
                     }}
-                    className="text-[10px] font-semibold text-[#3B4A38] underline cursor-pointer"
+                    className="text-[10px] font-semibold text-oliva underline cursor-pointer"
                   >
                     Somar ({partsTotalPrice})
                   </button>
@@ -924,20 +1162,20 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
                   setAutoSyncSetPrice(false);
                   setPrice(e.target.value);
                 }}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-[#E2D9C8] bg-white text-sm text-[#2D312B] tabular-nums focus:outline-none focus:border-[#3B4A38]"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[#E2D9C8] bg-white text-sm text-texto tabular-nums focus:outline-none focus:border-oliva"
               />
             </div>
           </div>
 
           <div>
-            <label htmlFor="peca-category" className="block text-xs font-semibold text-[#293527] mb-1.5">
+            <label htmlFor="peca-category" className="block text-xs font-semibold text-oliva-escuro mb-1.5">
               Categoria
             </label>
             <select
               id="peca-category"
               value={category}
               onChange={(e) => setCategory(e.target.value as PecaCategory)}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-[#E2D9C8] bg-white text-sm text-[#2D312B] focus:outline-none focus:border-[#3B4A38]"
+              className="w-full px-3.5 py-2.5 rounded-xl border border-[#E2D9C8] bg-white text-sm text-texto focus:outline-none focus:border-oliva"
             >
               {SCHEMA_LIMITS.ALLOWED_CATEGORIES.map((cat) => (
                 <option key={cat} value={cat}>
@@ -948,7 +1186,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
           </div>
 
           <div>
-            <label htmlFor="peca-badge" className="block text-xs font-semibold text-[#293527] mb-1.5">
+            <label htmlFor="peca-badge" className="block text-xs font-semibold text-oliva-escuro mb-1.5">
               Escrever na imagem do produto (opcional)
             </label>
             <div className="flex gap-2">
@@ -959,7 +1197,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
                 value={badgeText}
                 onChange={(e) => setBadgeText(e.target.value)}
                 placeholder={isSetMode ? 'Ex: Conjunto Completo ou Peças Avulsas' : 'Ex: Achadinho Raro'}
-                className="flex-1 px-3.5 py-2.5 rounded-xl border border-[#E2D9C8] bg-white text-sm text-[#2D312B] focus:outline-none focus:border-[#3B4A38]"
+                className="flex-1 px-3.5 py-2.5 rounded-xl border border-[#E2D9C8] bg-white text-sm text-texto focus:outline-none focus:border-oliva"
               />
               <button
                 type="button"
@@ -968,8 +1206,8 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
                 }
                 className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors ${
                   badgeText === 'Achadinho Raro'
-                    ? 'bg-[#3B4A38] border-[#3B4A38] text-white'
-                    : 'bg-[#F7F3EB] border-[#C5A059] text-[#3B4A38] hover:bg-[#EAE2D3]'
+                    ? 'bg-oliva border-oliva text-white'
+                    : 'bg-linho border-dourado text-oliva hover:bg-[#EAE2D3]'
                 }`}
               >
                 <Tag className="w-3.5 h-3.5" aria-hidden="true" />
@@ -979,7 +1217,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
           </div>
 
           <div>
-            <label htmlFor="peca-desc" className="block text-xs font-semibold text-[#293527] mb-1.5">
+            <label htmlFor="peca-desc" className="block text-xs font-semibold text-oliva-escuro mb-1.5">
               Descrição curta (opcional)
             </label>
             <textarea
@@ -993,18 +1231,18 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
                   ? 'Ex: Pode levar o look completo ou escolher as partes separadas.'
                   : 'Ex: Couro legítimo, estado impecável, comparativo de preço'
               }
-              className="w-full px-3.5 py-2.5 rounded-xl border border-[#E2D9C8] bg-white text-sm text-[#2D312B] focus:outline-none focus:border-[#3B4A38] resize-none"
+              className="w-full px-3.5 py-2.5 rounded-xl border border-[#E2D9C8] bg-white text-sm text-texto focus:outline-none focus:border-oliva resize-none"
             />
           </div>
 
           {/* Optional PDV & Accounting Fields */}
-          <div className="bg-[#F7F3EB] border border-[#E2D9C8] rounded-xl p-3 space-y-2.5">
-            <p className="text-[11px] font-bold uppercase tracking-wide text-[#3B4A38]">
+          <div className="bg-linho border border-[#E2D9C8] rounded-xl p-3 space-y-2.5">
+            <p className="text-[11px] font-bold uppercase tracking-wide text-oliva">
               PDV &amp; Contabilidade (opcional)
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <div>
-                <label htmlFor="peca-sku" className="block text-[11px] font-semibold text-[#293527] mb-1">
+                <label htmlFor="peca-sku" className="block text-[11px] font-semibold text-oliva-escuro mb-1">
                   Código / SKU
                 </label>
                 <input
@@ -1014,11 +1252,11 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
                   value={sku}
                   onChange={(e) => setSku(e.target.value)}
                   placeholder="Automático"
-                  className="w-full px-2.5 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs text-[#2D312B] focus:outline-none focus:border-[#3B4A38]"
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs text-texto focus:outline-none focus:border-oliva"
                 />
               </div>
               <div>
-                <label htmlFor="peca-brand" className="block text-[11px] font-semibold text-[#293527] mb-1">
+                <label htmlFor="peca-brand" className="block text-[11px] font-semibold text-oliva-escuro mb-1">
                   Marca
                 </label>
                 <input
@@ -1028,11 +1266,11 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
                   value={brand}
                   onChange={(e) => setBrand(e.target.value)}
                   placeholder="Ex: Zara, Farm"
-                  className="w-full px-2.5 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs text-[#2D312B] focus:outline-none focus:border-[#3B4A38]"
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs text-texto focus:outline-none focus:border-oliva"
                 />
               </div>
               <div>
-                <label htmlFor="peca-buycost" className="block text-[11px] font-semibold text-[#293527] mb-1">
+                <label htmlFor="peca-buycost" className="block text-[11px] font-semibold text-oliva-escuro mb-1">
                   Preço de Custo
                 </label>
                 <input
@@ -1042,7 +1280,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
                   value={buyCost}
                   onChange={(e) => setBuyCost(e.target.value)}
                   placeholder="Ex: R$ 8,00"
-                  className="w-full px-2.5 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs text-[#2D312B] tabular-nums focus:outline-none focus:border-[#3B4A38]"
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs text-texto tabular-nums focus:outline-none focus:border-oliva"
                 />
               </div>
             </div>
@@ -1051,15 +1289,15 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
           {/* Media Upload Area (up to 25 photos & videos stored separately) */}
           <div className="space-y-3 pt-1">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-[#293527]">
+              <span className="text-xs font-semibold text-oliva-escuro">
                 Fotos e Vídeos ({media.length}/{SCHEMA_LIMITS.MEDIA_MAX_ITEMS}) *
               </span>
               {isLoadingExtraMedia ? (
-                <span className="text-xs text-[#3B4A38] font-semibold">
+                <span className="text-xs text-oliva font-semibold">
                   Carregando fotos e vídeos extras...
                 </span>
               ) : isProcessingMedia ? (
-                <span className="text-xs text-[#3B4A38] font-semibold">
+                <span className="text-xs text-oliva font-semibold">
                   {videoProgress !== null
                     ? `Otimizando vídeo... ${videoProgress}%`
                     : photoProgress
@@ -1067,7 +1305,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
                       : 'Otimizando fotos...'}
                 </span>
               ) : media.length > 0 ? (
-                <span className="text-[11px] font-semibold text-[#3B4A38] tabular-nums">
+                <span className="text-[11px] font-semibold text-oliva tabular-nums">
                   {inlineVideoCount > 0
                     ? `${inlineVideoCount}/${SCHEMA_LIMITS.MEDIA_MAX_INLINE_VIDEOS} vídeos do celular · Alta qualidade`
                     : 'Cada foto/vídeo salvo separado'}
@@ -1078,14 +1316,14 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
             {videoProgress !== null && (
               <div className="w-full h-2 rounded-full bg-[#EAE2D3] overflow-hidden">
                 <div
-                  className="h-full bg-[#3B4A38] transition-all duration-200"
+                  className="h-full bg-oliva transition-all duration-200"
                   style={{ width: `${videoProgress}%` }}
                 />
               </div>
             )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <label className="relative flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-dashed border-[#3B4A38] bg-[#F7F3EB] text-[#3B4A38] text-xs font-semibold hover:bg-[#EAE2D3] transition-colors cursor-pointer">
+              <label className="relative flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-dashed border-oliva bg-linho text-oliva text-xs font-semibold hover:bg-[#EAE2D3] transition-colors cursor-pointer">
                 <ImagePlus className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span>
                   {photoProgress
@@ -1102,9 +1340,9 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
                 />
               </label>
 
-              <label className="relative flex flex-col items-center justify-center gap-0.5 px-4 py-2 rounded-xl border border-[#3B4A38]/40 bg-white text-[#293527] text-xs font-semibold hover:bg-[#F7F3EB] transition-colors cursor-pointer">
+              <label className="relative flex flex-col items-center justify-center gap-0.5 px-4 py-2 rounded-xl border border-oliva/40 bg-white text-oliva-escuro text-xs font-semibold hover:bg-linho transition-colors cursor-pointer">
                 <span className="inline-flex items-center gap-1.5">
-                  <Video className="w-4 h-4 text-[#3B4A38] shrink-0" aria-hidden="true" />
+                  <Video className="w-4 h-4 text-oliva shrink-0" aria-hidden="true" />
                   <span>Subir Vídeo do Celular</span>
                 </span>
                 <span className="text-[10px] font-normal text-[#666B62]">
@@ -1132,13 +1370,13 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
                   value={videoUrlInput}
                   onChange={(e) => setVideoUrlInput(e.target.value)}
                   placeholder="Ou cole link (Instagram Reels, YouTube, Drive...)"
-                  className="w-full pl-8 pr-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs text-[#2D312B] focus:outline-none focus:border-[#3B4A38]"
+                  className="w-full pl-8 pr-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-xs text-texto focus:outline-none focus:border-oliva"
                 />
               </div>
               <button
                 type="button"
                 onClick={handleAddVideoUrl}
-                className="px-3.5 py-2 rounded-xl bg-[#EAE2D3] text-[#293527] text-xs font-semibold hover:bg-[#E2D9C8] transition-colors cursor-pointer whitespace-nowrap"
+                className="px-3.5 py-2 rounded-xl bg-[#EAE2D3] text-oliva-escuro text-xs font-semibold hover:bg-[#E2D9C8] transition-colors cursor-pointer whitespace-nowrap"
               >
                 Anexar Link
               </button>
@@ -1155,74 +1393,113 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
             )}
 
             {media.length > 0 && (
-              <div className="grid grid-cols-3 sm:grid-cols-5 gap-2 pt-1">
-                {media.map((m, idx) => {
-                  const parsedVid = m.type === 'video' ? parseVideoSource(m.src) : null;
-                  return (
-                    <div key={`${m.type}-${idx}`} className="space-y-1">
-                      <div className="relative aspect-[3/4] rounded-xl overflow-hidden bg-[#EAE2D3] border border-[#E2D9C8]">
-                        {m.type === 'video' ? (
-                          parsedVid?.kind === 'native' ? (
-                            <div className="relative w-full h-full bg-black">
-                              <video
-                                src={parsedVid.src}
-                                muted
-                                playsInline
-                                preload="metadata"
-                                className="w-full h-full object-cover"
-                              />
-                              <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-black/75 text-white text-[9px] font-bold">
-                                Vídeo
-                              </span>
+              <div className="space-y-2 pt-1">
+                {media.length > 1 && (
+                  <p className="text-[11px] font-medium text-oliva bg-linho border border-[#E2D9C8] rounded-xl px-3 py-2 leading-snug">
+                    A foto marcada com <strong className="font-bold">★ Capa</strong> aparece primeiro na vitrine. Toque em <strong className="font-bold">Usar na capa</strong> em qualquer foto para escolher outra (ex.: look completo no manequim).
+                  </p>
+                )}
+                <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
+                  {media.map((m, idx) => {
+                    const parsedVid = m.type === 'video' ? parseVideoSource(m.src) : null;
+                    const isCover = idx === coverPhotoIdx;
+                    return (
+                      <div key={`${m.type}-${idx}-${m.src.slice(-16)}`} className="space-y-1">
+                        <div
+                          className={`relative aspect-[3/4] rounded-xl overflow-hidden bg-[#EAE2D3] ${
+                            isCover
+                              ? 'border-2 border-oliva ring-2 ring-dourado/70'
+                              : 'border border-[#E2D9C8]'
+                          }`}
+                        >
+                          {m.type === 'video' ? (
+                            parsedVid?.kind === 'native' ? (
+                              <div className="relative w-full h-full bg-black">
+                                <video
+                                  src={parsedVid.src}
+                                  muted
+                                  playsInline
+                                  preload="metadata"
+                                  className="w-full h-full object-cover"
+                                />
+                                <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-black/75 text-white text-[9px] font-bold">
+                                  Vídeo
+                                </span>
+                              </div>
+                            ) : (
+                              <div className="w-full h-full flex flex-col items-center justify-center bg-oliva-escuro text-white p-1 text-center">
+                                <Video className="w-4 h-4 mb-1 text-dourado" aria-hidden="true" />
+                                <span className="text-[9px] font-semibold leading-tight">
+                                  {parsedVid?.provider || 'Vídeo'}
+                                </span>
+                              </div>
+                            )
+                          ) : (
+                            <img
+                              src={m.src}
+                              alt={`Prévia ${idx + 1}`}
+                              className="w-full h-full object-cover"
+                            />
+                          )}
+                          {isCover && (
+                            <span className="absolute top-1 left-1 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-oliva-escuro/95 text-[#F7E7C4] border border-dourado text-[9px] font-bold leading-none pointer-events-none">
+                              <Star className="w-2.5 h-2.5 fill-current" aria-hidden="true" />
+                              <span>Capa</span>
+                            </span>
+                          )}
+                          {m.label && (
+                            <span className="absolute bottom-1 left-1 right-1 truncate px-1.5 py-0.5 rounded bg-black/75 text-white text-[9px] font-semibold">
+                              {m.label}
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveMedia(idx)}
+                            aria-label={`Remover mídia ${idx + 1}`}
+                            className="absolute top-1 right-1 w-6 h-6 rounded-full bg-black/70 text-white flex items-center justify-center hover:bg-[#991B1B] cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" aria-hidden="true" />
+                          </button>
+                        </div>
+
+                        {m.type === 'image' && (
+                          isCover ? (
+                            <div className="w-full inline-flex items-center justify-center gap-1 py-1 px-1.5 rounded-lg bg-oliva-escuro text-[#F7E7C4] text-[10px] font-bold leading-none select-none">
+                              <Star className="w-2.5 h-2.5 fill-current shrink-0" aria-hidden="true" />
+                              <span className="truncate">Capa atual</span>
                             </div>
                           ) : (
-                            <div className="w-full h-full flex flex-col items-center justify-center bg-[#293527] text-white p-1 text-center">
-                              <Video className="w-4 h-4 mb-1 text-[#C5A059]" aria-hidden="true" />
-                              <span className="text-[9px] font-semibold leading-tight">
-                                {parsedVid?.provider || 'Vídeo'}
-                              </span>
-                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleSetCoverMedia(idx)}
+                              aria-label={`Usar foto ${idx + 1} como capa da vitrine`}
+                              className="w-full inline-flex items-center justify-center gap-1 py-1 px-1.5 rounded-lg border border-oliva/40 bg-linho-card text-oliva text-[10px] font-semibold leading-none hover:bg-[#EAE2D3] hover:border-oliva transition-colors cursor-pointer"
+                            >
+                              <Star className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
+                              <span className="truncate">Usar na capa</span>
+                            </button>
                           )
-                        ) : (
-                          <img
-                            src={m.src}
-                            alt={`Prévia ${idx + 1}`}
-                            className="w-full h-full object-cover"
-                          />
                         )}
-                        {m.label && (
-                          <span className="absolute bottom-1 left-1 right-1 truncate px-1.5 py-0.5 rounded bg-black/75 text-white text-[9px] font-semibold">
-                            {m.label}
-                          </span>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveMedia(idx)}
-                          aria-label={`Remover mídia ${idx + 1}`}
-                          className="absolute top-1 right-1 w-6 h-6 rounded-full bg-black/70 text-white flex items-center justify-center hover:bg-[#991B1B] cursor-pointer"
-                        >
-                          <Trash2 className="w-3 h-3" aria-hidden="true" />
-                        </button>
-                      </div>
 
-                      {isSetMode && parts.length > 0 && (
-                        <select
-                          value={m.partId || ''}
-                          onChange={(e) => handleAssignMediaPart(idx, e.target.value)}
-                          aria-label={`Peça da foto ${idx + 1}`}
-                          className="w-full px-1.5 py-1 rounded-lg border border-[#E2D9C8] bg-white text-[10px] font-medium text-[#293527] focus:outline-none focus:border-[#3B4A38]"
-                        >
-                          <option value="">Look completo</option>
-                          {parts.map((p, pIdx) => (
-                            <option key={p.id} value={p.id}>
-                              {pIdx + 1}ª {p.name.trim() || `Peça ${pIdx + 1}`}
-                            </option>
-                          ))}
-                        </select>
-                      )}
-                    </div>
-                  );
-                })}
+                        {isSetMode && parts.length > 0 && (
+                          <select
+                            value={m.partId || ''}
+                            onChange={(e) => handleAssignMediaPart(idx, e.target.value)}
+                            aria-label={`Peça da foto ${idx + 1}`}
+                            className="w-full px-1.5 py-1 rounded-lg border border-[#E2D9C8] bg-white text-[10px] font-medium text-oliva-escuro focus:outline-none focus:border-oliva"
+                          >
+                            <option value="">Look completo</option>
+                            {parts.map((p, pIdx) => (
+                              <option key={p.id} value={p.id}>
+                                {pIdx + 1}ª {p.name.trim() || `Peça ${pIdx + 1}`}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             )}
           </div>
@@ -1239,7 +1516,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
                     type="button"
                     disabled={isReauthing || isSaving}
                     onClick={() => void handleReauthAndRetry()}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#3B4A38] text-white text-[11px] font-semibold cursor-pointer disabled:opacity-60"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-oliva text-white text-[11px] font-semibold cursor-pointer disabled:opacity-60"
                   >
                     {isReauthing
                       ? 'Conectando Google...'
@@ -1264,11 +1541,11 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
 
         </form>
 
-        <div className="flex items-center gap-3 px-5 py-3.5 sm:px-6 border-t border-[#E2D9C8] bg-[#FFFDF9] shrink-0">
+        <div className="flex items-center gap-3 px-5 py-3.5 sm:px-6 border-t border-[#E2D9C8] bg-linho-card shrink-0">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2.5 rounded-xl bg-[#EAE2D3] text-[#2D312B] text-sm font-semibold hover:bg-[#E2D9C8] transition-colors cursor-pointer"
+            className="px-4 py-2.5 rounded-xl bg-[#EAE2D3] text-texto text-sm font-semibold hover:bg-[#E2D9C8] transition-colors cursor-pointer"
           >
             Cancelar
           </button>
@@ -1276,7 +1553,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
             type="submit"
             form="peca-form"
             disabled={isSaving || isProcessingMedia || isLoadingExtraMedia}
-            className="flex-1 px-4 py-2.5 rounded-xl bg-[#3B4A38] text-white text-sm font-semibold hover:bg-[#293527] transition-colors disabled:opacity-60 cursor-pointer"
+            className="flex-1 px-4 py-2.5 rounded-xl bg-oliva text-white text-sm font-semibold hover:bg-oliva-escuro transition-colors disabled:opacity-60 cursor-pointer"
           >
             {isSaving
               ? saveProgressText || 'Publicando na vitrine...'

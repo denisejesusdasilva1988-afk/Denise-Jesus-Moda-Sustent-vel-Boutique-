@@ -42,16 +42,16 @@ export class ErrorBoundary extends React.Component<
       }
 
       return (
-        <div className="min-h-screen bg-[#F7F3EB] text-[#2D312B] flex items-center justify-center p-6">
-          <div className="max-w-md w-full bg-[#FFFDF9] border border-[#E2D9C8] rounded-2xl p-8 text-center shadow-sm">
-            <h2 className="font-serif text-2xl font-bold text-[#3B4A38] mb-3">
+        <div className="min-h-screen bg-linho text-texto flex items-center justify-center p-6">
+          <div className="max-w-md w-full bg-linho-card border border-[#E2D9C8] rounded-2xl p-8 text-center shadow-sm">
+            <h2 className="font-serif text-2xl font-bold text-oliva mb-3">
               Ops, algo saiu do esperado
             </h2>
             <p className="text-sm text-[#666B62] mb-6 leading-relaxed">{friendly}</p>
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="px-5 py-2.5 rounded-lg bg-[#3B4A38] text-white text-sm font-semibold hover:bg-[#293527] transition-colors cursor-pointer"
+              className="px-5 py-2.5 rounded-lg bg-oliva text-white text-sm font-semibold hover:bg-oliva-escuro transition-colors cursor-pointer"
             >
               Recarregar Vitrine
             </button>
