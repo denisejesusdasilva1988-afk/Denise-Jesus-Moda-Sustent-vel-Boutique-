@@ -4,12 +4,14 @@ import {
   ChevronLeft,
   ChevronRight,
   Image as ImageIcon,
+  Info,
   Layers,
   MessageCircle,
   Minus,
   Pencil,
   Plus,
   RotateCcw,
+  Ruler,
   ShoppingBag,
   X,
 } from 'lucide-react';
@@ -18,7 +20,10 @@ import { MediaVideo } from './MediaVideo';
 import {
   buildPecaWhatsAppMessage,
   buildWhatsAppLink,
+  getMeasurementEntries,
   getPecaAvailability,
+  hasMeasurements,
+  normalizeMeasurements,
   shareImagesWithText,
   sumPartsPrice,
 } from '../utils/media';
@@ -67,12 +72,14 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
   const [imgBroken, setImgBroken] = useState<Record<number, boolean>>({});
   const [fullMedia, setFullMedia] = useState<Peca['media'] | null>(null);
   const [isLoadingGallery, setIsLoadingGallery] = useState(false);
+  const [confirmedMeasures, setConfirmedMeasures] = useState(false);
 
   useEffect(() => {
     setIdx(0);
     setImgBroken({});
     setFullMedia(null);
     setIsLoadingGallery(false);
+    setConfirmedMeasures(false);
     if (!item) return;
 
     let cancelled = false;
@@ -161,11 +168,16 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
     !availability.isFullySold &&
     (!availability.isSet || buyMode === 'full' || chosenParts.length > 0);
 
+  const normMeasures = normalizeMeasurements(item.measurements);
+  const measureEntries = getMeasurementEntries(normMeasures);
+  const itemHasMeasures = hasMeasurements(normMeasures);
+
   const waMessage = buildPecaWhatsAppMessage(item, {
     mode: buyMode,
     chosenParts,
     selectedSize: availability.hasStockBySize ? selectedSize : undefined,
     storeName,
+    confirmedMeasurements: confirmedMeasures,
   });
 
   const waLink = buildWhatsAppLink(whatsappNumber, waMessage);
@@ -411,6 +423,52 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
               </p>
             )}
 
+            {/* Garment Measurements in cm */}
+            {itemHasMeasures && (
+              <div className="bg-linho border border-[#E2D9C8] rounded-xl p-3.5 mb-3 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-bold text-oliva-escuro flex items-center gap-1.5">
+                    <Ruler className="w-3.5 h-3.5 text-oliva shrink-0" aria-hidden="true" />
+                    <span>Medidas da Peça (em centímetros)</span>
+                  </p>
+                </div>
+                {measureEntries.length > 0 && (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    {measureEntries.map((entry) => (
+                      <div
+                        key={entry.label}
+                        className="rounded-lg bg-white border border-[#E2D9C8] px-2.5 py-2 text-center"
+                      >
+                        <p className="text-[10px] font-semibold uppercase tracking-wide text-[#666B62] truncate">
+                          {entry.label}
+                        </p>
+                        <p className="text-xs font-bold text-oliva-escuro tabular-nums mt-0.5">
+                          {entry.value}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {normMeasures.nota && (
+                  <p className="text-[11px] text-[#666B62] leading-snug pt-0.5">
+                    <strong className="font-semibold text-oliva-escuro">Observação:</strong>{' '}
+                    {normMeasures.nota}
+                  </p>
+                )}
+              </div>
+            )}
+
+            {/* Respectful "Compre com consciência" Measuring Tape Guide */}
+            <div className="bg-[#FAF6EC] border border-[#E5D3A8] rounded-xl p-3 mb-4 flex items-start gap-2.5">
+              <Info className="w-4 h-4 text-[#9A6E1C] shrink-0 mt-0.5" aria-hidden="true" />
+              <div className="text-[11px] text-[#5C4B2A] leading-relaxed space-y-0.5">
+                <p className="font-bold text-[#4A3B1D]">Compre com consciência</p>
+                <p>
+                  Cada marca, fábrica e país tem uma modelagem própria — a numeração da etiqueta pode variar bastante (um M pode vestir G ou um 42 pode vestir 44). Recomendamos ter uma fita métrica em mãos e comparar com suas medidas ou com uma peça que você já veste bem.
+                </p>
+              </div>
+            </div>
+
             {/* Size Stock Selector & Quick Admin Stepper */}
             {availability.hasStockBySize && (
               <div className="bg-linho border border-[#E2D9C8] rounded-xl p-3.5 mb-4 space-y-2.5">
@@ -650,6 +708,26 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
             <div className="space-y-2.5">
               {canBuySelection ? (
                 <>
+                  {itemHasMeasures && (
+                    <label className="flex items-start gap-2.5 p-2.5 rounded-xl bg-linho border border-[#E2D9C8] cursor-pointer hover:border-oliva transition-colors">
+                      <input
+                        type="checkbox"
+                        checked={confirmedMeasures}
+                        onChange={(e) => setConfirmedMeasures(e.target.checked)}
+                        className="mt-0.5 w-4 h-4 rounded accent-[#4F5841] cursor-pointer shrink-0"
+                      />
+                      <span className="text-[11px] leading-snug text-oliva-escuro">
+                        <strong className="font-semibold block">
+                          Conferi as medidas em cm antes de reservar
+                        </strong>
+                        {!confirmedMeasures && (
+                          <span className="text-[#666B62]">
+                            Opcional: marque para registrar essa confirmação na mensagem do WhatsApp.
+                          </span>
+                        )}
+                      </span>
+                    </label>
+                  )}
                   <a
                     href={waLink}
                     target="_blank"

@@ -35,6 +35,19 @@ export interface SizeStockItem {
   qty: number;
 }
 
+export interface PecaMeasurements {
+  ombro?: string;
+  busto?: string;
+  cintura?: string;
+  quadril?: string;
+  comprimento?: string;
+  largura?: string;
+  perna?: string;
+  manga?: string;
+  braco?: string;
+  nota?: string;
+}
+
 export interface Peca {
   id: string;
   title: string;
@@ -51,6 +64,7 @@ export interface Peca {
   extraMediaCount?: number;
   parts?: PecaPart[];
   stockBySize?: SizeStockItem[];
+  measurements?: PecaMeasurements;
   ownerId: string;
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
@@ -523,6 +537,8 @@ export const SCHEMA_LIMITS = {
   STOCK_BY_SIZE_MAX: 16,
   STOCK_SIZE_LABEL_MAX: 20,
   STOCK_QTY_MAX: 9999,
+  MEASUREMENT_VALUE_MAX: 20,
+  MEASUREMENT_NOTE_MAX: 160,
   ALLOWED_CATEGORIES: [
     'achadinhos',
     'moda-sustentavel',
@@ -567,6 +583,28 @@ export const PART_PRESET_SUGGESTIONS = [
   'Bolsa',
   'Terceira peça / Casaco',
 ] as const;
+
+export interface PaymentLinksConfig {
+  pixKey: string;
+  pixReceiverName: string;
+  siteMonthlyUrl: string;
+  photoUnitUrl: string;
+  photoPack5Url: string;
+  photoPack30Url: string;
+  video8sUnitUrl: string;
+  video8sPack5Url: string;
+}
+
+export const DEFAULT_PAYMENT_LINKS_CONFIG: PaymentLinksConfig = {
+  pixKey: '',
+  pixReceiverName: 'Denise Jesus',
+  siteMonthlyUrl: '',
+  photoUnitUrl: '',
+  photoPack5Url: '',
+  photoPack30Url: '',
+  video8sUnitUrl: '',
+  video8sPack5Url: '',
+};
 
 export const STORE_INFO = {
   brandName: 'Denise Jesus',

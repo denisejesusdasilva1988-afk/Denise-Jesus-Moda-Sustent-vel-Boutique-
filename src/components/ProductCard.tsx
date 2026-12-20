@@ -8,6 +8,7 @@ import {
   MessageCircle,
   Pencil,
   RotateCcw,
+  Ruler,
   ShoppingBag,
   Trash2,
 } from 'lucide-react';
@@ -17,6 +18,7 @@ import {
   buildPecaWhatsAppMessage,
   buildWhatsAppLink,
   getPecaAvailability,
+  hasMeasurements,
   shareImagesWithText,
   sumPartsPrice,
 } from '../utils/media';
@@ -282,6 +284,12 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           </button>
           {item.desc && (
             <p className="text-xs text-[#666B62] mt-1 line-clamp-2 leading-relaxed">{item.desc}</p>
+          )}
+          {hasMeasurements(item.measurements) && (
+            <p className="mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-linho border border-[#E2D9C8] text-[10px] font-semibold text-oliva">
+              <Ruler className="w-3 h-3 shrink-0" aria-hidden="true" />
+              <span>Medidas em cm</span>
+            </p>
           )}
 
           {/* Size Stock Summary (Traditional Clothing Store Mode) */}

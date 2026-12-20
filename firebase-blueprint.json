@@ -84,6 +84,10 @@
           "type": "array",
           "description": "Grade opcional de estoque por tamanho para loja tradicional (máximo 16 itens: { size: string, qty: integer de 0 a 9999 })"
         },
+        "measurements": {
+          "type": "object",
+          "description": "Medidas opcionais da peça em centímetros (ombro, busto, cintura, quadril, comprimento, largura, perna, manga [comprimento], braco [largura/circunferência] e nota de caimento/etiqueta)"
+        },
         "ownerId": {
           "type": "string",
           "minLength": 1,
@@ -450,6 +454,88 @@
         }
       },
       "required": ["type", "src", "order", "ownerId", "createdAt"]
+    },
+    "LojaMeta": {
+      "title": "Cadastro Multi-Loja (SaaS)",
+      "description": "Metadados de assinatura, período de teste grátis de 30 dias e proprietário de cada loja no modo multi-loja.",
+      "type": "object",
+      "properties": {
+        "brandName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60,
+          "description": "Nome comercial da loja"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID Google da pessoa proprietária da loja"
+        },
+        "ownerEmail": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 120,
+          "description": "E-mail verificado da conta Google proprietária"
+        },
+        "businessType": {
+          "type": "string",
+          "enum": ["roupa-nova", "brecho"],
+          "description": "Perfil inicial da loja"
+        },
+        "plan": {
+          "type": "string",
+          "enum": ["trial", "site", "pdv", "combo"],
+          "description": "Plano atual da assinatura"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["trial", "active", "paused", "blocked"],
+          "description": "Situação de acesso da loja"
+        },
+        "trialEndsAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data/hora de encerramento dos 30 dias grátis"
+        },
+        "paidUntil": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data/hora de validade da assinatura paga (opcional)"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data/hora de criação"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data/hora de atualização"
+        }
+      },
+      "required": ["brandName", "ownerId", "ownerEmail", "businessType", "plan", "status", "trialEndsAt", "createdAt", "updatedAt"]
+    },
+    "LojaOwner": {
+      "title": "Índice de Proprietário de Loja",
+      "description": "Mapeamento UID -> lojaId garantindo 1 loja gratuita por conta Google.",
+      "type": "object",
+      "properties": {
+        "lojaId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 48,
+          "pattern": "^[a-z0-9][a-z0-9\\-]*[a-z0-9]$",
+          "description": "Slug único da loja pertencente ao UID"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data/hora de atualização"
+        }
+      },
+      "required": ["lojaId", "updatedAt"]
     }
   },
   "firestore": {
@@ -488,6 +574,49 @@
     "/admins/{adminId}": {
       "schema": { "$ref": "#/entities/AdminUser" },
       "description": "Lista de UIDs de administradoras autorizadas; leitura restrita e escrita bloqueada via cliente."
+    },
+    "/lojas/{lojaId}": {
+      "schema": { "$ref": "#/entities/LojaMeta" },
+      "description": "Registro multi-loja com controle de 30 dias grátis, plano e bloqueio automático gerido pelo Super Admin."
+    },
+    "/lojas/{lojaId}/pecas/{pecaId}": {
+      "schema": { "$ref": "#/entities/Peca" },
+      "description": "Peças isoladas por loja; escrita permitida apenas ao dono com teste/assinatura ativa ou Super Admin."
+    },
+    "/lojas/{lojaId}/pecas/{pecaId}/midias/{mediaId}": {
+      "schema": { "$ref": "#/entities/PecaMediaDoc" },
+      "description": "Mídias extras isoladas por loja."
+    },
+    "/lojas/{lojaId}/config/{configId}": {
+      "schema": { "$ref": "#/entities/LojaConfig" },
+      "description": "Configuração pública (/config/loja) e privada (/config/pdv) isoladas por loja."
+    },
+    "/lojas/{lojaId}/vitrine/{slideId}": {
+      "schema": { "$ref": "#/entities/VitrineSlide" },
+      "description": "Slides da vitrine principal isolados por loja."
+    },
+    "/lojas/{lojaId}/agendamentos/{agendamentoId}": {
+      "schema": { "$ref": "#/entities/Agendamento" },
+      "description": "Agendamentos isolados por loja; leitura/gestão restritas ao dono ou Super Admin."
+    },
+    "/lojas/{lojaId}/agenda_slots/{slotKey}": {
+      "schema": { "$ref": "#/entities/AgendaSlot" },
+      "description": "Disponibilidade pública de agenda isolada por loja."
+    },
+    "/lojas/{lojaId}/comunicados/{comunicadoId}": {
+      "schema": { "$ref": "#/entities/Comunicado" },
+      "description": "Comunicados isolados por loja."
+    },
+    "/loja_owners/{ownerUid}": {
+      "schema": { "$ref": "#/entities/LojaOwner" },
+      "description": "Índice privado UID -> lojaId (1 loja por conta Google)."
+    },
+    "/config/pagamentos": {
+      "schema": {
+        "type": "object",
+        "description": "Configuração pública opcional de chave Pix e links HTTPS (Stripe/Mercado Pago) para planos e pacotes de IA (sem chaves secretas)."
+      },
+      "description": "Leitura pública via get; criação/atualização restritas à administradora."
     }
   }
 }

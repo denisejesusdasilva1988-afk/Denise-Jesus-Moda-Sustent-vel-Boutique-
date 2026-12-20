@@ -1,4 +1,4 @@
-import { Peca, PecaPart, SCHEMA_LIMITS, SizeStockItem, STORE_INFO } from '../types';
+import { Peca, PecaMeasurements, PecaPart, SCHEMA_LIMITS, SizeStockItem, STORE_INFO } from '../types';
 
 function renderDrawableToTargetDataUrl(
   source: CanvasImageSource,
@@ -848,6 +848,67 @@ export function normalizeStockBySize(raw: unknown): SizeStockItem[] {
   return out;
 }
 
+export const MEASUREMENT_FIELDS: {
+  key: Exclude<keyof PecaMeasurements, 'nota'>;
+  label: string;
+  placeholder: string;
+}[] = [
+  { key: 'ombro', label: 'Ombro', placeholder: 'Ex: 40' },
+  { key: 'busto', label: 'Busto', placeholder: 'Ex: 96' },
+  { key: 'cintura', label: 'Cintura', placeholder: 'Ex: 78' },
+  { key: 'quadril', label: 'Quadril', placeholder: 'Ex: 104' },
+  { key: 'comprimento', label: 'Comprimento', placeholder: 'Ex: 108' },
+  { key: 'largura', label: 'Largura', placeholder: 'Ex: 52' },
+  { key: 'perna', label: 'Perna / Barra', placeholder: 'Ex: 72' },
+  { key: 'manga', label: 'Comp. da Manga', placeholder: 'Ex: 58' },
+  { key: 'braco', label: 'Braço (Largura)', placeholder: 'Ex: 42' },
+];
+
+export function normalizeMeasurements(raw: unknown): PecaMeasurements {
+  if (!raw || typeof raw !== 'object') return {};
+  const obj = raw as Record<string, unknown>;
+  const out: PecaMeasurements = {};
+  for (const field of MEASUREMENT_FIELDS) {
+    const val = obj[field.key];
+    if (typeof val === 'string') {
+      const cleaned = val.trim().slice(0, SCHEMA_LIMITS.MEASUREMENT_VALUE_MAX);
+      if (cleaned) out[field.key] = cleaned;
+    }
+  }
+  if (typeof obj.nota === 'string') {
+    const cleanedNote = obj.nota.trim().slice(0, SCHEMA_LIMITS.MEASUREMENT_NOTE_MAX);
+    if (cleanedNote) out.nota = cleanedNote;
+  }
+  return out;
+}
+
+export function getMeasurementEntries(raw?: PecaMeasurements): { label: string; value: string }[] {
+  const norm = normalizeMeasurements(raw);
+  const out: { label: string; value: string }[] = [];
+  for (const field of MEASUREMENT_FIELDS) {
+    const val = norm[field.key];
+    if (!val) continue;
+    const display = /cm/i.test(val) ? val : /^[0-9.,\s\-–/a]+$/i.test(val) ? `${val} cm` : val;
+    out.push({ label: field.label, value: display });
+  }
+  return out;
+}
+
+export function hasMeasurements(raw?: PecaMeasurements): boolean {
+  const norm = normalizeMeasurements(raw);
+  return getMeasurementEntries(norm).length > 0 || Boolean(norm.nota);
+}
+
+export function formatMeasurementsLine(raw?: PecaMeasurements): string {
+  const norm = normalizeMeasurements(raw);
+  const entries = getMeasurementEntries(norm);
+  const parts = entries.map((e) => `${e.label}: ${e.value}`);
+  if (parts.length === 0 && !norm.nota) return '';
+  const line = parts.length > 0 ? `\nMedidas (cm): ${parts.join(' · ')}` : '';
+  const noteLine = norm.nota ? `\nObs. medidas: ${norm.nota}` : '';
+  return `${line}${noteLine}`;
+}
+
 export function getPecaAvailability(item: Peca) {
   const parts = Array.isArray(item.parts) ? item.parts : [];
   const isSet = parts.length > 0;
@@ -996,11 +1057,17 @@ export function buildPecaWhatsAppMessage(
     chosenParts?: PecaPart[];
     selectedSize?: string;
     storeName?: string;
+    confirmedMeasurements?: boolean;
   },
 ): string {
   const availability = getPecaAvailability(item);
   const pieceLink = buildPecaShareUrl(item.id);
   const generalDesc = item.desc?.trim() ? `\nDescrição: ${item.desc.trim()}` : '';
+  const measuresText = formatMeasurementsLine(item.measurements);
+  const confirmedLine =
+    options?.confirmedMeasurements && measuresText
+      ? '\n✅ Conferi as medidas em cm antes de reservar.'
+      : '';
   const cleanStoreName = options?.storeName?.trim() || '';
   const greeting =
     !cleanStoreName || cleanStoreName.toLowerCase().includes('denise')
@@ -1012,7 +1079,7 @@ export function buildPecaWhatsAppMessage(
     const sizeLine = chosenSize
       ? `\nTamanho escolhido: *${chosenSize}*`
       : '';
-    return `${greeting} Tenho interesse na peça:\n*${item.title}* (${item.size}) — ${item.price}${sizeLine}${generalDesc}\n\nVer foto: ${pieceLink}\nAinda está disponível?`;
+    return `${greeting} Tenho interesse na peça:\n*${item.title}* (${item.size}) — ${item.price}${sizeLine}${measuresText}${confirmedLine}${generalDesc}\n\nVer foto: ${pieceLink}\nAinda está disponível?`;
   }
 
   const mode = options?.mode ?? (availability.isPartiallySold ? 'parts' : 'full');
@@ -1030,12 +1097,12 @@ export function buildPecaWhatsAppMessage(
 
   if (mode === 'full' && !availability.isPartiallySold) {
     const allLines = availability.availableParts.map((p) => formatPartLine(p, true)).join('\n');
-    return `${greeting} Tenho interesse no *CONJUNTO COMPLETO*:\n*${item.title}* (${item.size}) — *${item.price}*${generalDesc}\n\nPartes inclusas:\n${allLines}\n\nVer foto: ${pieceLink}\nAinda está disponível?`;
+    return `${greeting} Tenho interesse no *CONJUNTO COMPLETO*:\n*${item.title}* (${item.size}) — *${item.price}*${measuresText}${confirmedLine}${generalDesc}\n\nPartes inclusas:\n${allLines}\n\nVer foto: ${pieceLink}\nAinda está disponível?`;
   }
 
   const partsLines = chosenParts.map((p) => formatPartLine(p, true)).join('\n');
   const subtotal = sumPartsPrice(chosenParts);
   const subtotalTxt = subtotal ? `\nSubtotal das partes: *${subtotal}*` : '';
 
-  return `${greeting} Do conjunto *${item.title}*, quero levar apenas:\n${partsLines}${subtotalTxt}${generalDesc}\n\nVer foto: ${pieceLink}\nAinda estão disponíveis?`;
+  return `${greeting} Do conjunto *${item.title}*, quero levar apenas:\n${partsLines}${subtotalTxt}${measuresText}${confirmedLine}${generalDesc}\n\nVer foto: ${pieceLink}\nAinda estão disponíveis?`;
 }

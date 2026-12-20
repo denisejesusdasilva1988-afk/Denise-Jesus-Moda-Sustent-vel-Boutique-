@@ -138,9 +138,28 @@ service cloud.firestore {
         ));
     }
 
+    function isValidOptMeasure(m, key) {
+      return !(key in m) || (m[key] is string && m[key].size() <= 20);
+    }
+
+    function isValidMeasurements(m) {
+      return m is map
+        && m.keys().hasOnly(['ombro', 'busto', 'cintura', 'quadril', 'comprimento', 'largura', 'perna', 'manga', 'braco', 'nota'])
+        && isValidOptMeasure(m, 'ombro')
+        && isValidOptMeasure(m, 'busto')
+        && isValidOptMeasure(m, 'cintura')
+        && isValidOptMeasure(m, 'quadril')
+        && isValidOptMeasure(m, 'comprimento')
+        && isValidOptMeasure(m, 'largura')
+        && isValidOptMeasure(m, 'perna')
+        && isValidOptMeasure(m, 'manga')
+        && isValidOptMeasure(m, 'braco')
+        && (!('nota' in m) || (m.nota is string && m.nota.size() <= 160));
+    }
+
     function isValidPeca(data) {
       return data.keys().hasAll(['title', 'size', 'price', 'category', 'desc', 'sold', 'media', 'ownerId', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['title', 'size', 'price', 'category', 'desc', 'badgeText', 'sku', 'brand', 'buyCost', 'sold', 'media', 'extraMediaCount', 'parts', 'stockBySize', 'ownerId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['title', 'size', 'price', 'category', 'desc', 'badgeText', 'sku', 'brand', 'buyCost', 'sold', 'media', 'extraMediaCount', 'parts', 'stockBySize', 'measurements', 'ownerId', 'createdAt', 'updatedAt'])
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 150
         && data.size is string && data.size.size() >= 1 && data.size.size() <= 40
         && data.price is string && data.price.size() >= 1 && data.price.size() <= 30
@@ -170,6 +189,7 @@ service cloud.firestore {
         && (!('extraMediaCount' in data) || (data.extraMediaCount is int && data.extraMediaCount >= 0 && data.extraMediaCount <= 30))
         && (!('parts' in data) || isValidPartsList(data.parts))
         && (!('stockBySize' in data) || isValidStockBySize(data.stockBySize))
+        && (!('measurements' in data) || isValidMeasurements(data.measurements))
         && isValidId(data.ownerId)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -308,6 +328,21 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidPaymentLinksConfig(data) {
+      return data.keys().hasAll(['pixKey', 'pixReceiverName', 'siteMonthlyUrl', 'photoUnitUrl', 'photoPack5Url', 'photoPack30Url', 'video8sUnitUrl', 'video8sPack5Url', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['pixKey', 'pixReceiverName', 'siteMonthlyUrl', 'photoUnitUrl', 'photoPack5Url', 'photoPack30Url', 'video8sUnitUrl', 'video8sPack5Url', 'updatedBy', 'updatedAt'])
+        && data.pixKey is string && data.pixKey.size() <= 120
+        && data.pixReceiverName is string && data.pixReceiverName.size() <= 80
+        && isValidOptHttpsUrl(data.siteMonthlyUrl)
+        && isValidOptHttpsUrl(data.photoUnitUrl)
+        && isValidOptHttpsUrl(data.photoPack5Url)
+        && isValidOptHttpsUrl(data.photoPack30Url)
+        && isValidOptHttpsUrl(data.video8sUnitUrl)
+        && isValidOptHttpsUrl(data.video8sPack5Url)
+        && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
     function isValidVitrineSlide(data) {
       return data.keys().hasAll(['imageUrl', 'caption', 'order', 'visible', 'updatedBy', 'updatedAt'])
         && data.keys().hasOnly(['imageUrl', 'caption', 'badgeText', 'sold', 'order', 'visible', 'updatedBy', 'updatedAt'])
@@ -378,7 +413,7 @@ service cloud.firestore {
         && incoming().ownerId == existing().ownerId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'size', 'price', 'category', 'desc', 'badgeText', 'sku', 'brand', 'buyCost', 'media', 'extraMediaCount', 'parts', 'stockBySize', 'sold', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'size', 'price', 'category', 'desc', 'badgeText', 'sku', 'brand', 'buyCost', 'media', 'extraMediaCount', 'parts', 'stockBySize', 'measurements', 'sold', 'updatedAt']);
       allow delete: if isValidId(pecaId) && isAdmin();
 
       match /midias/{mediaId} {
@@ -407,6 +442,7 @@ service cloud.firestore {
     match /config/{configId} {
       allow get: if isValidId(configId) && (
         configId == 'loja' ||
+        configId == 'pagamentos' ||
         (configId == 'pdv' && isAdmin())
       );
       allow list: if false;
@@ -414,6 +450,7 @@ service cloud.firestore {
         && isAdmin()
         && (
           (configId == 'loja' && isValidLojaConfig(incoming())) ||
+          (configId == 'pagamentos' && isValidPaymentLinksConfig(incoming())) ||
           (configId == 'pdv' && isValidPdvConfig(incoming()))
         )
         && incoming().updatedBy == request.auth.uid
@@ -424,6 +461,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           (configId == 'loja' && isValidLojaConfig(incoming())) ||
+          (configId == 'pagamentos' && isValidPaymentLinksConfig(incoming())) ||
           (configId == 'pdv' && isValidPdvConfig(incoming()) && incoming().diff(existing()).affectedKeys().hasOnly(['storeId', 'pdvToken', 'webhookUrl', 'outboundUrl', 'autoSync', 'lastOutboundSyncAt', 'updatedBy', 'updatedAt']))
         );
       allow delete: if false;
@@ -515,6 +553,231 @@ service cloud.firestore {
     match /admins/{adminId} {
       allow get: if isValidId(adminId) && isAdmin();
       allow list, create, update, delete: if false;
+    }
+
+    // --- Multi-Store (SaaS) Helpers & Rules ---
+    function isValidLojaSlug(slug) {
+      return slug is string
+        && slug.size() >= 3
+        && slug.size() <= 48
+        && slug.matches('^[a-z0-9][a-z0-9\\-]*[a-z0-9]$');
+    }
+
+    function isValidLojaMeta(data) {
+      return data.keys().hasAll(['brandName', 'ownerId', 'ownerEmail', 'businessType', 'plan', 'status', 'trialEndsAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['brandName', 'ownerId', 'ownerEmail', 'businessType', 'plan', 'status', 'trialEndsAt', 'paidUntil', 'createdAt', 'updatedAt'])
+        && data.brandName is string && data.brandName.size() >= 2 && data.brandName.size() <= 60
+        && isValidId(data.ownerId)
+        && data.ownerEmail is string && data.ownerEmail.size() >= 5 && data.ownerEmail.size() <= 120
+        && data.businessType in ['roupa-nova', 'brecho']
+        && data.plan in ['trial', 'site', 'pdv', 'combo']
+        && data.status in ['trial', 'active', 'paused', 'blocked']
+        && data.trialEndsAt is timestamp
+        && (!('paidUntil' in data) || data.paidUntil == null || data.paidUntil is timestamp)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isLojaOwner(lojaId) {
+      return isVerifiedUser()
+        && exists(/databases/$(database)/documents/lojas/$(lojaId))
+        && get(/databases/$(database)/documents/lojas/$(lojaId)).data.ownerId == request.auth.uid;
+    }
+
+    function isLojaSubscriptionActive(lojaId) {
+      let loja = get(/databases/$(database)/documents/lojas/$(lojaId)).data;
+      return (loja.status == 'trial' && request.time <= loja.trialEndsAt)
+        || (loja.status == 'active' && loja.paidUntil is timestamp && request.time <= loja.paidUntil);
+    }
+
+    function canWriteLoja(lojaId) {
+      return isAdmin() || (isLojaOwner(lojaId) && isLojaSubscriptionActive(lojaId));
+    }
+
+    match /loja_owners/{ownerUid} {
+      allow get: if isValidId(ownerUid) && ((isSignedIn() && request.auth.uid == ownerUid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(ownerUid)
+        && isVerifiedUser()
+        && request.auth.uid == ownerUid
+        && incoming().keys().hasAll(['lojaId', 'updatedAt'])
+        && incoming().keys().hasOnly(['lojaId', 'updatedAt'])
+        && isValidLojaSlug(incoming().lojaId)
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/lojas/$(incoming().lojaId))
+        && getAfter(/databases/$(database)/documents/lojas/$(incoming().lojaId)).data.ownerId == ownerUid;
+      allow update, delete: if isValidId(ownerUid) && isAdmin();
+    }
+
+    match /lojas/{lojaId} {
+      allow get: if isValidLojaSlug(lojaId);
+      allow list: if isAdmin();
+      allow create: if isValidLojaSlug(lojaId)
+        && isVerifiedUser()
+        && isValidLojaMeta(incoming())
+        && incoming().ownerId == request.auth.uid
+        && 'email' in request.auth.token
+        && incoming().ownerEmail == request.auth.token.email.lower()
+        && incoming().status == 'trial'
+        && incoming().plan == 'trial'
+        && incoming().trialEndsAt <= request.time + duration.value(31, 'd')
+        && (!('paidUntil' in incoming()) || incoming().paidUntil == null)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && !exists(/databases/$(database)/documents/loja_owners/$(request.auth.uid));
+      allow update: if isValidLojaSlug(lojaId)
+        && isValidLojaMeta(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().ownerEmail == existing().ownerEmail
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (isLojaOwner(lojaId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['brandName', 'businessType', 'updatedAt']))
+        );
+      allow delete: if isValidLojaSlug(lojaId) && isAdmin();
+
+      match /pecas/{pecaId} {
+        allow get: if isValidLojaSlug(lojaId) && isValidId(pecaId);
+        allow list: if isValidLojaSlug(lojaId) && (isValidCategory(resource.data.category) || canWriteLoja(lojaId));
+        allow create: if isValidLojaSlug(lojaId) && isValidId(pecaId)
+          && canWriteLoja(lojaId)
+          && isValidPeca(incoming())
+          && incoming().ownerId == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidLojaSlug(lojaId) && isValidId(pecaId)
+          && canWriteLoja(lojaId)
+          && isValidPeca(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'size', 'price', 'category', 'desc', 'badgeText', 'sku', 'brand', 'buyCost', 'media', 'extraMediaCount', 'parts', 'stockBySize', 'measurements', 'sold', 'updatedAt']);
+        allow delete: if isValidLojaSlug(lojaId) && isValidId(pecaId) && canWriteLoja(lojaId);
+
+        match /midias/{mediaId} {
+          allow get: if isValidLojaSlug(lojaId) && isValidId(pecaId) && isValidId(mediaId);
+          allow list: if isValidLojaSlug(lojaId) && isValidId(pecaId) && resource.data.order >= 0 && resource.data.order <= 29;
+          allow create: if isValidLojaSlug(lojaId) && isValidId(pecaId) && isValidId(mediaId)
+            && canWriteLoja(lojaId)
+            && isValidPecaMediaDoc(incoming())
+            && incoming().ownerId == request.auth.uid
+            && incoming().createdAt == request.time
+            && exists(/databases/$(database)/documents/lojas/$(lojaId)/pecas/$(pecaId));
+          allow update: if isValidLojaSlug(lojaId) && isValidId(pecaId) && isValidId(mediaId)
+            && canWriteLoja(lojaId)
+            && isValidPecaMediaDoc(incoming())
+            && incoming().ownerId == existing().ownerId
+            && incoming().createdAt == existing().createdAt
+            && incoming().diff(existing()).affectedKeys().hasOnly(['order', 'partId', 'label']);
+          allow delete: if isValidLojaSlug(lojaId) && isValidId(pecaId) && isValidId(mediaId) && canWriteLoja(lojaId);
+        }
+      }
+
+      match /config/{configId} {
+        allow get: if isValidLojaSlug(lojaId) && isValidId(configId) && (
+          configId == 'loja' ||
+          (configId == 'pdv' && (isAdmin() || isLojaOwner(lojaId)))
+        );
+        allow list: if false;
+        allow create: if isValidLojaSlug(lojaId) && isValidId(configId)
+          && canWriteLoja(lojaId)
+          && (
+            (configId == 'loja' && isValidLojaConfig(incoming())) ||
+            (configId == 'pdv' && isValidPdvConfig(incoming()))
+          )
+          && incoming().updatedBy == request.auth.uid
+          && incoming().updatedAt == request.time;
+        allow update: if isValidLojaSlug(lojaId) && isValidId(configId)
+          && canWriteLoja(lojaId)
+          && incoming().updatedBy == request.auth.uid
+          && incoming().updatedAt == request.time
+          && (
+            (configId == 'loja' && isValidLojaConfig(incoming())) ||
+            (configId == 'pdv' && isValidPdvConfig(incoming()) && incoming().diff(existing()).affectedKeys().hasOnly(['storeId', 'pdvToken', 'webhookUrl', 'outboundUrl', 'autoSync', 'lastOutboundSyncAt', 'updatedBy', 'updatedAt']))
+          );
+        allow delete: if false;
+      }
+
+      match /vitrine/{slideId} {
+        allow get: if isValidLojaSlug(lojaId) && isValidId(slideId) && isValidVitrineSlotId(slideId);
+        allow list: if isValidLojaSlug(lojaId) && resource.data.order >= 1 && resource.data.order <= 10;
+        allow create: if isValidLojaSlug(lojaId) && isValidId(slideId) && isValidVitrineSlotId(slideId)
+          && canWriteLoja(lojaId)
+          && isValidVitrineSlide(incoming())
+          && incoming().updatedBy == request.auth.uid
+          && incoming().updatedAt == request.time;
+        allow update: if isValidLojaSlug(lojaId) && isValidId(slideId) && isValidVitrineSlotId(slideId)
+          && canWriteLoja(lojaId)
+          && isValidVitrineSlide(incoming())
+          && incoming().updatedBy == request.auth.uid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['imageUrl', 'caption', 'badgeText', 'sold', 'order', 'visible', 'updatedBy', 'updatedAt']);
+        allow delete: if isValidLojaSlug(lojaId) && isValidId(slideId) && isValidVitrineSlotId(slideId) && canWriteLoja(lojaId);
+      }
+
+      match /agendamentos/{agendamentoId} {
+        allow get: if isValidLojaSlug(lojaId) && isValidId(agendamentoId) && (isAdmin() || isLojaOwner(lojaId));
+        allow list: if isValidLojaSlug(lojaId) && (isAdmin() || isLojaOwner(lojaId));
+        allow create: if isValidLojaSlug(lojaId) && isValidId(agendamentoId)
+          && isValidAgendamento(incoming())
+          && incoming().acceptedCommitment == true
+          && incoming().status == 'pending'
+          && !('adminNote' in incoming())
+          && !('confirmedBy' in incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/lojas/$(lojaId)/agenda_slots/$(incoming().slotKey))
+          && getAfter(/databases/$(database)/documents/lojas/$(lojaId)/agenda_slots/$(incoming().slotKey)).data.status == 'pending'
+          && getAfter(/databases/$(database)/documents/lojas/$(lojaId)/agenda_slots/$(incoming().slotKey)).data.date == incoming().date
+          && getAfter(/databases/$(database)/documents/lojas/$(lojaId)/agenda_slots/$(incoming().slotKey)).data.time == incoming().time;
+        allow update: if isValidLojaSlug(lojaId) && isValidId(agendamentoId)
+          && canWriteLoja(lojaId)
+          && isValidAgendamento(incoming())
+          && incoming().date == existing().date
+          && incoming().time == existing().time
+          && incoming().slotKey == existing().slotKey
+          && incoming().clientName == existing().clientName
+          && incoming().whatsapp == existing().whatsapp
+          && incoming().acceptedCommitment == existing().acceptedCommitment
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'confirmedBy', 'updatedAt']);
+        allow delete: if isValidLojaSlug(lojaId) && isValidId(agendamentoId) && canWriteLoja(lojaId);
+      }
+
+      match /agenda_slots/{slotKey} {
+        allow get: if isValidLojaSlug(lojaId) && isValidSlotKey(slotKey);
+        allow list: if isValidLojaSlug(lojaId) && resource.data.status in ['pending', 'confirmed', 'blocked'];
+        allow create: if isValidLojaSlug(lojaId) && isValidSlotKey(slotKey)
+          && isValidAgendaSlot(incoming())
+          && slotKey[0:10] == incoming().date
+          && slotKey[11:13] == incoming().time[0:2]
+          && slotKey[14:16] == incoming().time[3:5]
+          && incoming().updatedAt == request.time
+          && (canWriteLoja(lojaId) || incoming().status == 'pending');
+        allow update: if isValidLojaSlug(lojaId) && isValidSlotKey(slotKey)
+          && canWriteLoja(lojaId)
+          && isValidAgendaSlot(incoming())
+          && incoming().date == existing().date
+          && incoming().time == existing().time
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+        allow delete: if isValidLojaSlug(lojaId) && isValidSlotKey(slotKey) && canWriteLoja(lojaId);
+      }
+
+      match /comunicados/{comunicadoId} {
+        allow get: if isValidLojaSlug(lojaId) && isValidId(comunicadoId);
+        allow list: if isValidLojaSlug(lojaId) && resource.data.tag in ['novidades', 'comunicado', 'promocao'];
+        allow create: if isValidLojaSlug(lojaId) && isValidId(comunicadoId)
+          && canWriteLoja(lojaId)
+          && isValidComunicado(incoming())
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isValidLojaSlug(lojaId) && isValidId(comunicadoId) && canWriteLoja(lojaId);
+      }
     }
   }
 }

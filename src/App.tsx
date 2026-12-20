@@ -20,9 +20,12 @@ import {
   ArrowDownUp,
   BellRing,
   Calendar,
+  Copy,
+  CreditCard,
   ImagePlus,
   Images,
   Link2,
+  Lock,
   LogOut,
   Megaphone,
   MessageCircle,
@@ -31,19 +34,26 @@ import {
   Plus,
   RefreshCw,
   Search,
+  ShieldCheck,
   Sparkles,
+  Store,
   X,
 } from 'lucide-react';
+import { AdminStockSummary } from './components/AdminStockSummary';
 import { AgendaAdminModal } from './components/AgendaAdminModal';
 import { BagDrawer, ResolvedBagItem } from './components/BagDrawer';
 import { CommunityPushSection } from './components/CommunityPushSection';
 import { ConfirmModal } from './components/ConfirmModal';
+import { CreateStoreModal } from './components/CreateStoreModal';
 import { FeaturedCategories } from './components/FeaturedCategories';
 import { Hero } from './components/Hero';
+import { InfoPagesModal, InfoPageTab } from './components/InfoPagesModal';
 import { InfoSection } from './components/InfoSection';
+import { LoginModal } from './components/LoginModal';
 import { Navbar } from './components/Navbar';
 import { PdvIntegrationModal } from './components/PdvIntegrationModal';
 import { PecaFormModal } from './components/PecaFormModal';
+import { PlansCheckoutModal } from './components/PlansCheckoutModal';
 import { ProductCard } from './components/ProductCard';
 import { ProductDetailModal } from './components/ProductDetailModal';
 import { PromoBanner } from './components/PromoBanner';
@@ -56,6 +66,7 @@ import {
   buildSlotKey,
   StoreScheduleSection,
 } from './components/StoreScheduleSection';
+import { SuperAdminStoresModal } from './components/SuperAdminStoresModal';
 import { VitrineManagerModal } from './components/VitrineManagerModal';
 import {
   auth,
@@ -81,6 +92,7 @@ import {
   PdvConfig,
   Peca,
   PecaCategory,
+  PecaMeasurements,
   PecaPart,
   PromoBannerTarget,
   SCHEMA_LIMITS,
@@ -97,6 +109,7 @@ import {
   compressImageToDataUrl,
   formatSaveErrorMessage,
   getPecaAvailability,
+  normalizeMeasurements,
   normalizeStockBySize,
   shrinkImageDataUrl,
   sumPartsPrice,
@@ -116,9 +129,28 @@ import {
   clearExtraMediaCache,
   deleteAllPecaExtraMedia,
   setExtraMediaCache,
+  setMediaStoreLojaId,
   splitMediaForStorage,
   syncPecaExtraMedia,
 } from './utils/pecaMediaStore';
+import {
+  buildLojaShareUrl,
+  getActiveLojaIdFromUrl,
+  getAgendaSlotDoc,
+  getAgendaSlotsCollection,
+  getAgendamentoDoc,
+  getAgendamentosCollection,
+  getComunicadoDoc,
+  getComunicadosCollection,
+  getConfigDoc,
+  getLojaAccessState,
+  getLojaBasePrefix,
+  getPecaDoc,
+  getPecasCollection,
+  getVitrineCollection,
+  getVitrineDoc,
+  LojaMeta,
+} from './utils/tenantPaths';
 import {
   getLastSeenComunicadoId,
   getNotificationPermission,
@@ -514,10 +546,24 @@ const FILTER_TABS: { id: FilterOption; label: string }[] = [
 ];
 
 export default function App() {
+  const activeLojaId = useMemo(() => getActiveLojaIdFromUrl(), []);
+  const cachePrefix = activeLojaId ? `loja_${activeLojaId}_` : '';
+  const basePath = getLojaBasePrefix(activeLojaId);
+  setMediaStoreLojaId(activeLojaId);
+
+  const [lojaMeta, setLojaMeta] = useState<LojaMeta | null>(null);
+  const [lojaNotFound, setLojaNotFound] = useState(false);
+  const [isLoadingLojaMeta, setIsLoadingLojaMeta] = useState<boolean>(Boolean(activeLojaId));
+
   const [user, setUser] = useState<User | null>(null);
+  const [isSuperAdmin, setIsSuperAdmin] = useState(false);
+  const [ownedLojaId, setOwnedLojaId] = useState<string | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const [isAdminMode, setIsAdminMode] = useState(false);
   const [isAuthLoading, setIsAuthLoading] = useState(false);
+  const [isCreateStoreOpen, setIsCreateStoreOpen] = useState(false);
+  const [isSuperAdminStoresOpen, setIsSuperAdminStoresOpen] = useState(false);
+  const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
 
   const [items, setItems] = useState<Peca[]>([]);
   const [isLoadingCatalog, setIsLoadingCatalog] = useState(true);
@@ -548,6 +594,37 @@ export default function App() {
     if (typeof window === 'undefined') return null;
     return new URLSearchParams(window.location.search).get('peca');
   });
+
+  const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
+  const [infoPageTab, setInfoPageTab] = useState<InfoPageTab>('sobre');
+  const [isInfoPageOpen, setIsInfoPageOpen] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    const p = new URLSearchParams(window.location.search).get('pagina');
+    return p === 'sobre' || p === 'termos' || p === 'privacidade' || p === 'excluir-conta';
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const p = new URLSearchParams(window.location.search).get('pagina');
+    if (p === 'sobre' || p === 'termos' || p === 'privacidade' || p === 'excluir-conta') {
+      setInfoPageTab(p);
+      setIsInfoPageOpen(true);
+    }
+  }, []);
+
+  const openInfoPage = (tab: InfoPageTab) => {
+    setInfoPageTab(tab);
+    setIsInfoPageOpen(true);
+  };
+
+  const closeInfoPage = () => {
+    setIsInfoPageOpen(false);
+    if (typeof window !== 'undefined' && window.location.search.includes('pagina=')) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('pagina');
+      window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+    }
+  };
 
   const [quotaExceeded, setQuotaExceeded] = useState(false);
   const [isRefreshingCatalog, setIsRefreshingCatalog] = useState(false);
@@ -593,11 +670,63 @@ export default function App() {
     applyStorefrontTheme(storefront.theme);
   }, [storefront.theme]);
 
-  // Monitor Firebase Auth state & verify admin role
+  useEffect(() => {
+    setMediaStoreLojaId(activeLojaId);
+  }, [activeLojaId]);
+
+  useEffect(() => {
+    if (!activeLojaId) {
+      setLojaMeta(null);
+      setLojaNotFound(false);
+      setIsLoadingLojaMeta(false);
+      return;
+    }
+    let cancelled = false;
+    setIsLoadingLojaMeta(true);
+    const fetchLojaMeta = async () => {
+      try {
+        const snap = await getDoc(doc(db, 'lojas', activeLojaId));
+        if (cancelled) return;
+        if (snap.exists()) {
+          setLojaMeta({
+            id: snap.id,
+            ...(snap.data() as Omit<LojaMeta, 'id'>),
+          });
+          setLojaNotFound(false);
+        } else {
+          setLojaMeta(null);
+          setLojaNotFound(true);
+        }
+      } catch {
+        if (!cancelled) {
+          setLojaMeta(null);
+          setLojaNotFound(true);
+        }
+      } finally {
+        if (!cancelled) {
+          setIsLoadingLojaMeta(false);
+        }
+      }
+    };
+    void fetchLojaMeta();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeLojaId]);
+
+  const storeAccess = useMemo(
+    () => getLojaAccessState(activeLojaId ? lojaMeta : null),
+    [activeLojaId, lojaMeta],
+  );
+  const isStoreLocked = Boolean(activeLojaId && lojaMeta && !storeAccess.isActive && !isSuperAdmin);
+
+  // Monitor Firebase Auth state & verify super-admin + owned store
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
       setUser(firebaseUser);
       if (!firebaseUser) {
+        setIsSuperAdmin(false);
+        setOwnedLojaId(null);
         setIsAdmin(false);
         setIsAdminMode(false);
         return;
@@ -614,35 +743,58 @@ export default function App() {
         }
       }
 
+      let superFlag = false;
       if (isOwnerEmail && firebaseUser.emailVerified) {
-        setIsAdmin(true);
-        return;
-      }
-
-      if (isOwnerEmail && !firebaseUser.emailVerified) {
-        setIsAdmin(false);
-        setIsAdminMode(false);
+        superFlag = true;
+      } else if (isOwnerEmail && !firebaseUser.emailVerified) {
         showToast(
           'error',
           'Sua sessão precisa estar conectada pelo Google. Toque em Gerenciar Loja e entre com o Google.',
         );
-        return;
+      } else {
+        try {
+          const adminSnap = await getDoc(doc(db, 'admins', firebaseUser.uid));
+          superFlag = adminSnap.exists() && firebaseUser.emailVerified;
+        } catch {
+          superFlag = false;
+        }
       }
+      setIsSuperAdmin(superFlag);
 
       try {
-        const adminSnap = await getDoc(doc(db, 'admins', firebaseUser.uid));
-        const hasAdminDoc = adminSnap.exists() && firebaseUser.emailVerified;
-        setIsAdmin(hasAdminDoc);
-        if (!hasAdminDoc) {
-          setIsAdminMode(false);
+        const ownerSnap = await getDoc(doc(db, 'loja_owners', firebaseUser.uid));
+        if (ownerSnap.exists()) {
+          const data = ownerSnap.data() as { lojaId?: string };
+          setOwnedLojaId(typeof data.lojaId === 'string' ? data.lojaId : null);
+        } else {
+          setOwnedLojaId(null);
         }
       } catch {
-        setIsAdmin(false);
-        setIsAdminMode(false);
+        setOwnedLojaId(null);
       }
     });
     return () => unsubscribe();
   }, []);
+
+  // Reconcile tenant store admin permission cleanly without auth/meta race conditions
+  useEffect(() => {
+    if (!user) {
+      setIsAdmin(false);
+      setIsAdminMode(false);
+      return;
+    }
+    const isTenantOwner = Boolean(
+      activeLojaId &&
+        lojaMeta &&
+        lojaMeta.ownerId === user.uid &&
+        user.emailVerified,
+    );
+    const allowed = isSuperAdmin || isTenantOwner;
+    setIsAdmin(allowed);
+    if (!allowed) {
+      setIsAdminMode(false);
+    }
+  }, [user, isSuperAdmin, activeLojaId, lojaMeta]);
 
   // Load private PDV integration config only when authenticated as verified admin
   useEffect(() => {
@@ -653,7 +805,7 @@ export default function App() {
     let cancelled = false;
     const loadPdvConfig = async () => {
       try {
-        const snap = await getDoc(doc(db, 'config', 'pdv'));
+        const snap = await getDoc(getConfigDoc(activeLojaId, 'pdv'));
         if (cancelled || !snap.exists()) return;
         const data = snap.data() as Partial<PdvConfig>;
         setPdvConfig({
@@ -682,10 +834,10 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [user, isAdmin]);
+  }, [user, isAdmin, activeLojaId]);
 
   const loadCatalog = useCallback(async (forceRefresh = false) => {
-    const cached = await readCacheEntry<CachedPeca[]>('pecas');
+    const cached = await readCacheEntry<CachedPeca[]>(`${cachePrefix}pecas`);
     if (cached?.value) {
       setItems(deserializePecas(cached.value));
       setIsLoadingCatalog(false);
@@ -696,7 +848,7 @@ export default function App() {
 
     try {
       const q = query(
-        collection(db, 'pecas'),
+        getPecasCollection(activeLojaId),
         where('category', 'in', [...SCHEMA_LIMITS.ALLOWED_CATEGORIES]),
         limit(120),
       );
@@ -715,7 +867,7 @@ export default function App() {
       setItems(fetched);
       setIsLoadingCatalog(false);
       setQuotaExceeded(false);
-      await writeCacheEntry('pecas', serializePecas(fetched));
+      await writeCacheEntry(`${cachePrefix}pecas`, serializePecas(fetched));
     } catch (error) {
       setIsLoadingCatalog(false);
       if (isFirestoreQuotaError(error)) {
@@ -724,7 +876,7 @@ export default function App() {
       }
       if (isFirestorePermissionError(error)) {
         try {
-          handleFirestoreError(error, OperationType.LIST, 'pecas');
+          handleFirestoreError(error, OperationType.LIST, `${basePath}pecas`);
         } catch (wrapped) {
           setFatalError(wrapped as Error);
         }
@@ -737,12 +889,12 @@ export default function App() {
         });
       }
     }
-  }, []);
+  }, [activeLojaId, cachePrefix, basePath]);
 
   const loadConfig = useCallback(async (forceRefresh = false) => {
     const [cachedLogo, cachedStorefront] = await Promise.all([
-      readCacheEntry<string>('logo'),
-      readCacheEntry<StorefrontConfig>('storefront'),
+      readCacheEntry<string>(`${cachePrefix}logo`),
+      readCacheEntry<StorefrontConfig>(`${cachePrefix}storefront`),
     ]);
 
     if (cachedLogo?.value) {
@@ -763,7 +915,7 @@ export default function App() {
     }
 
     try {
-      const snapshot = await getDoc(doc(db, 'config', 'loja'));
+      const snapshot = await getDoc(getConfigDoc(activeLojaId, 'loja'));
       const data = snapshot.exists() ? snapshot.data() : null;
       const resolvedLogo =
         typeof data?.logoUrl === 'string' && data.logoUrl.length > 0
@@ -773,8 +925,8 @@ export default function App() {
       setLogoUrl(resolvedLogo);
       setStorefront(resolvedStorefront);
       await Promise.all([
-        writeCacheEntry('logo', resolvedLogo),
-        writeCacheEntry('storefront', resolvedStorefront),
+        writeCacheEntry(`${cachePrefix}logo`, resolvedLogo),
+        writeCacheEntry(`${cachePrefix}storefront`, resolvedStorefront),
       ]);
     } catch (error) {
       if (isFirestoreQuotaError(error)) {
@@ -783,16 +935,16 @@ export default function App() {
       }
       if (isFirestorePermissionError(error)) {
         try {
-          handleFirestoreError(error, OperationType.GET, 'config/loja');
+          handleFirestoreError(error, OperationType.GET, `${basePath}config/loja`);
         } catch (wrapped) {
           setFatalError(wrapped as Error);
         }
       }
     }
-  }, []);
+  }, [activeLojaId, cachePrefix, basePath]);
 
   const loadVitrine = useCallback(async (forceRefresh = false) => {
-    const cached = await readCacheEntry<CachedVitrineSlides['slides']>('vitrine');
+    const cached = await readCacheEntry<CachedVitrineSlides['slides']>(`${cachePrefix}vitrine`);
     if (cached?.value) {
       setCloudSlides(deserializeVitrineSlides(cached.value));
       if (!forceRefresh && Date.now() - cached.updatedAt < VITRINE_CACHE_TTL_MS) {
@@ -802,7 +954,7 @@ export default function App() {
 
     try {
       const q = query(
-        collection(db, 'vitrine'),
+        getVitrineCollection(activeLojaId),
         where('order', '>=', 1),
         where('order', '<=', 10),
         limit(10),
@@ -818,7 +970,7 @@ export default function App() {
         };
       });
       setCloudSlides(mapped);
-      await writeCacheEntry('vitrine', serializeVitrineSlides(mapped));
+      await writeCacheEntry(`${cachePrefix}vitrine`, serializeVitrineSlides(mapped));
     } catch (error) {
       if (isFirestoreQuotaError(error)) {
         setQuotaExceeded(true);
@@ -826,18 +978,18 @@ export default function App() {
       }
       if (isFirestorePermissionError(error)) {
         try {
-          handleFirestoreError(error, OperationType.LIST, 'vitrine');
+          handleFirestoreError(error, OperationType.LIST, `${basePath}vitrine`);
         } catch (wrapped) {
           setFatalError(wrapped as Error);
         }
       }
     }
-  }, []);
+  }, [activeLojaId, cachePrefix, basePath]);
 
   const loadAgendaSlots = useCallback(async () => {
     try {
       const q = query(
-        collection(db, 'agenda_slots'),
+        getAgendaSlotsCollection(activeLojaId),
         where('status', 'in', ['pending', 'confirmed', 'blocked']),
         limit(120),
       );
@@ -855,13 +1007,13 @@ export default function App() {
         setQuotaExceeded(true);
       }
     }
-  }, []);
+  }, [activeLojaId]);
 
   const loadAgendamentos = useCallback(async () => {
     if (!auth.currentUser || !isAdmin) return;
     setIsLoadingAgendamentos(true);
     try {
-      const q = query(collection(db, 'agendamentos'), limit(120));
+      const q = query(getAgendamentosCollection(activeLojaId), limit(120));
       const snapshot = await getDocs(q);
       const list = snapshot.docs.map((d) => ({
         id: d.id,
@@ -873,7 +1025,7 @@ export default function App() {
         setQuotaExceeded(true);
       } else if (isFirestorePermissionError(error)) {
         try {
-          handleFirestoreError(error, OperationType.LIST, 'agendamentos');
+          handleFirestoreError(error, OperationType.LIST, `${basePath}agendamentos`);
         } catch (wrapped) {
           showToast('error', formatSaveErrorMessage(wrapped));
         }
@@ -881,12 +1033,12 @@ export default function App() {
     } finally {
       setIsLoadingAgendamentos(false);
     }
-  }, [isAdmin]);
+  }, [isAdmin, activeLojaId, basePath]);
 
   const loadComunicados = useCallback(async () => {
     try {
       const q = query(
-        collection(db, 'comunicados'),
+        getComunicadosCollection(activeLojaId),
         where('tag', 'in', ['novidades', 'comunicado', 'promocao']),
         limit(10),
       );
@@ -900,7 +1052,7 @@ export default function App() {
       setComunicados(list);
 
       const newest = list[0];
-      if (newest) {
+      if (newest && !activeLojaId) {
         const lastSeen = getLastSeenComunicadoId();
         if (newest.id !== lastSeen) {
           setLastSeenComunicadoId(newest.id);
@@ -914,7 +1066,7 @@ export default function App() {
         setQuotaExceeded(true);
       }
     }
-  }, []);
+  }, [activeLojaId]);
 
   // Load catalog, store logo, showcase slides, public schedule slots, and comunicados
   useEffect(() => {
@@ -982,7 +1134,7 @@ export default function App() {
     let cancelled = false;
     const fetchMissingPeca = async () => {
       try {
-        const snap = await getDoc(doc(db, 'pecas', targetId));
+        const snap = await getDoc(getPecaDoc(activeLojaId, targetId));
         if (cancelled) return;
         setPendingDeepLinkId(null);
         if (snap.exists()) {
@@ -1013,7 +1165,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [isLoadingCatalog, pendingDeepLinkId, items]);
+  }, [isLoadingCatalog, pendingDeepLinkId, items, activeLojaId]);
 
   const activeVitrineSlides = useMemo(() => {
     const merged: VitrineSlide[] = [];
@@ -1151,7 +1303,7 @@ export default function App() {
     });
   }, [items, activeFilter, searchQuery]);
 
-  const handleToggleAdmin = async () => {
+  const handleToggleAdmin = () => {
     if (isAdminMode) {
       setIsAdminMode(false);
       return;
@@ -1163,6 +1315,10 @@ export default function App() {
       return;
     }
 
+    setIsLoginModalOpen(true);
+  };
+
+  const handleSignInGoogleFromModal = async (): Promise<string | null> => {
     setIsAuthLoading(true);
     try {
       const cred = await signInWithPopup(auth, googleProvider);
@@ -1182,22 +1338,47 @@ export default function App() {
         }
       }
 
-      if (matchesOwner || hasAdminDoc) {
+      const superFlag = matchesOwner || hasAdminDoc;
+      const isTenantOwner = Boolean(
+        activeLojaId &&
+          lojaMeta &&
+          lojaMeta.ownerId === signedUser.uid &&
+          signedUser.emailVerified,
+      );
+
+      setUser(signedUser);
+      setIsSuperAdmin(superFlag);
+
+      try {
+        const ownerSnap = await getDoc(doc(db, 'loja_owners', signedUser.uid));
+        if (ownerSnap.exists()) {
+          const data = ownerSnap.data() as { lojaId?: string };
+          setOwnedLojaId(typeof data.lojaId === 'string' ? data.lojaId : null);
+        } else {
+          setOwnedLojaId(null);
+        }
+      } catch {
+        setOwnedLojaId(null);
+      }
+
+      if (superFlag || isTenantOwner) {
         setIsAdmin(true);
         setIsAdminMode(true);
+        setIsLoginModalOpen(false);
         showToast('success', 'Modo Gerenciar Loja ativado!');
-      } else {
-        await signOut(auth);
-        showToast(
-          'error',
-          `Acesso restrito. Entre com a conta Google da loja (${STORE_INFO.adminEmail}).`,
-        );
+        return null;
       }
+
+      // Keep signed in so new merchants can immediately create or open their own store
+      setIsAdmin(false);
+      setIsAdminMode(false);
+      return null;
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
-      if (!msg.includes('popup-closed-by-user')) {
-        showToast('error', 'Não foi possível concluir o login Google. Tente novamente.');
+      if (msg.includes('popup-closed-by-user')) {
+        return null;
       }
+      return 'Não foi possível concluir o login Google. Tente novamente.';
     } finally {
       setIsAuthLoading(false);
     }
@@ -1207,6 +1388,8 @@ export default function App() {
     await signOut(auth);
     setIsAdminMode(false);
     setIsAdmin(false);
+    setIsSuperAdmin(false);
+    setOwnedLojaId(null);
     setPdvConfig(DEFAULT_PDV_CONFIG);
     showToast('success', 'Sessão de gerenciamento encerrada.');
   };
@@ -1231,7 +1414,7 @@ export default function App() {
       throw new Error('Entre como administradora para salvar as configurações do PDV.');
     }
     try {
-      await setDoc(doc(db, 'config', 'pdv'), {
+      await setDoc(getConfigDoc(activeLojaId, 'pdv'), {
         storeId: nextConfig.storeId.trim(),
         pdvToken: nextConfig.pdvToken.trim(),
         webhookUrl: nextConfig.webhookUrl.trim(),
@@ -1246,7 +1429,7 @@ export default function App() {
       setPdvConfig(nextConfig);
     } catch (err) {
       try {
-        handleFirestoreError(err, OperationType.WRITE, 'config/pdv');
+        handleFirestoreError(err, OperationType.WRITE, `${basePath}config/pdv`);
       } catch (wrappedErr) {
         throw new Error(formatSaveErrorMessage(wrappedErr));
       }
@@ -1313,7 +1496,7 @@ export default function App() {
           });
           const nextAllSold = nextParts.every((p) => p.sold);
 
-          await updateDoc(doc(db, 'pecas', target.id), {
+          await updateDoc(getPecaDoc(activeLojaId, target.id), {
             parts: nextParts,
             sold: nextAllSold,
             updatedAt: serverTimestamp(),
@@ -1326,7 +1509,7 @@ export default function App() {
           };
           updatedCount += 1;
         } else {
-          await updateDoc(doc(db, 'pecas', target.id), {
+          await updateDoc(getPecaDoc(activeLojaId, target.id), {
             sold: true,
             updatedAt: serverTimestamp(),
           });
@@ -1341,7 +1524,7 @@ export default function App() {
 
       if (updatedCount > 0) {
         setItems(workingItems);
-        void writeCacheEntry('pecas', serializePecas(workingItems));
+        void writeCacheEntry(`${cachePrefix}pecas`, serializePecas(workingItems));
       }
 
       const nowIso = new Date().toISOString();
@@ -1361,7 +1544,7 @@ export default function App() {
       showToast('success', summary);
     } catch (err) {
       try {
-        handleFirestoreError(err, OperationType.UPDATE, 'pecas');
+        handleFirestoreError(err, OperationType.UPDATE, `${basePath}pecas`);
       } catch (wrappedErr) {
         const msg = formatSaveErrorMessage(wrappedErr);
         setPdvLastSummary(msg);
@@ -1436,8 +1619,16 @@ export default function App() {
       }
     }
 
-    if (matchesOwner || hasAdminDoc) {
+    const isTenantOwner = Boolean(
+      activeLojaId &&
+        lojaMeta &&
+        lojaMeta.ownerId === signedUser.uid &&
+        signedUser.emailVerified,
+    );
+
+    if (matchesOwner || hasAdminDoc || isTenantOwner) {
       setUser(signedUser);
+      setIsSuperAdmin(matchesOwner || hasAdminDoc);
       setIsAdmin(true);
       setIsAdminMode(true);
       return true;
@@ -1447,7 +1638,9 @@ export default function App() {
     setIsAdmin(false);
     setIsAdminMode(false);
     throw new Error(
-      `Essa conta não é a administradora. Entre com ${STORE_INFO.adminEmail}.`,
+      activeLojaId
+        ? 'Essa conta não é a proprietária desta loja.'
+        : `Essa conta não é a administradora. Entre com ${STORE_INFO.adminEmail}.`,
     );
   };
 
@@ -1471,6 +1664,7 @@ export default function App() {
     media: MediaItem[];
     parts: PecaPart[];
     stockBySize?: SizeStockItem[];
+    measurements?: PecaMeasurements;
     sold: boolean;
   }) => {
     const activeUser = auth.currentUser || user;
@@ -1498,6 +1692,9 @@ export default function App() {
 
     if (!isAdmin && claimEmail !== STORE_INFO.adminEmail.toLowerCase()) {
       throw new Error('Entre com a conta Google da loja para salvar alterações.');
+    }
+    if (activeLojaId && !storeAccess.isActive && !isSuperAdmin) {
+      throw new Error('O plano desta loja está pendente de ativação ou vencido. Fale no WhatsApp para liberar.');
     }
 
     const safeTitle = sliceUtf8Bytes(payload.title.trim() || 'Peça da Vitrine', SCHEMA_LIMITS.TITLE_MAX) || 'Peça da Vitrine';
@@ -1576,6 +1773,12 @@ export default function App() {
     const sanitizedStock = normalizeStockBySize(payload.stockBySize);
     const prevHasStock = Array.isArray(editingItem?.stockBySize) && editingItem.stockBySize.length > 0;
     const useStockField = sanitizedStock.length > 0 || prevHasStock;
+    const sanitizedMeasurements = normalizeMeasurements(payload.measurements);
+    const hasNewMeasurements = Object.keys(sanitizedMeasurements).length > 0;
+    const prevHasMeasurements = Boolean(
+      editingItem?.measurements && Object.keys(editingItem.measurements).length > 0,
+    );
+    const useMeasurementsField = hasNewMeasurements || prevHasMeasurements;
     const safeSold =
       sanitizedStock.length > 0
         ? sanitizedStock.every((s) => s.qty <= 0)
@@ -1598,12 +1801,13 @@ export default function App() {
           media: inlineMedia,
           ...(useExtraField ? { extraMediaCount: extraMedia.length } : {}),
           parts: sanitizedParts,
+          ...(useMeasurementsField ? { measurements: sanitizedMeasurements } : {}),
         }),
       ]).size / 1024,
     );
 
     let activeOp: OperationType = editingItem ? OperationType.UPDATE : OperationType.CREATE;
-    let activePath = editingItem ? `pecas/${editingItem.id}` : 'pecas';
+    let activePath = editingItem ? `${basePath}pecas/${editingItem.id}` : `${basePath}pecas`;
 
     const mapMediaOp = (op: 'create' | 'update' | 'delete', path: string) => {
       activeOp =
@@ -1634,8 +1838,8 @@ export default function App() {
         }
 
         activeOp = OperationType.UPDATE;
-        activePath = `pecas/${editingItem.id}`;
-        const docRef = doc(db, 'pecas', editingItem.id);
+        activePath = `${basePath}pecas/${editingItem.id}`;
+        const docRef = getPecaDoc(activeLojaId, editingItem.id);
         await updateDoc(docRef, {
           title: safeTitle,
           size: safeSize,
@@ -1650,6 +1854,7 @@ export default function App() {
           ...(useExtraField ? { extraMediaCount: syncedExtraCount } : {}),
           parts: sanitizedParts,
           ...(useStockField ? { stockBySize: sanitizedStock } : {}),
+          ...(useMeasurementsField ? { measurements: sanitizedMeasurements } : {}),
           sold: safeSold,
           updatedAt: serverTimestamp(),
         });
@@ -1675,12 +1880,13 @@ export default function App() {
           ...(useExtraField ? { extraMediaCount: syncedExtraCount } : {}),
           parts: sanitizedParts,
           ...(useStockField ? { stockBySize: sanitizedStock } : {}),
+          ...(useMeasurementsField ? { measurements: sanitizedMeasurements } : {}),
           sold: safeSold,
           updatedAt: nowTs,
         };
         const nextItems = items.map((it) => (it.id === editingItem.id ? updatedPeca : it));
         setItems(nextItems);
-        void writeCacheEntry('pecas', serializePecas(nextItems));
+        void writeCacheEntry(`${cachePrefix}pecas`, serializePecas(nextItems));
         showToast('success', `"${safeTitle}" atualizada na vitrine.`);
         void notifyPdvPieceEvent(
           safeSold && !editingItem.sold ? 'piece.sold' : 'piece.updated',
@@ -1689,8 +1895,8 @@ export default function App() {
       } else {
         const targetExtraCount = Math.trunc(extraMedia.length);
         activeOp = OperationType.CREATE;
-        activePath = 'pecas';
-        const docRef = await addDoc(collection(db, 'pecas'), {
+        activePath = `${basePath}pecas`;
+        const docRef = await addDoc(getPecasCollection(activeLojaId), {
           title: safeTitle,
           size: safeSize,
           price: safePrice,
@@ -1705,6 +1911,7 @@ export default function App() {
           ...(targetExtraCount > 0 ? { extraMediaCount: targetExtraCount } : {}),
           parts: sanitizedParts,
           ...(sanitizedStock.length > 0 ? { stockBySize: sanitizedStock } : {}),
+          ...(hasNewMeasurements ? { measurements: sanitizedMeasurements } : {}),
           ownerId: currentUid,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
@@ -1751,13 +1958,14 @@ export default function App() {
           ...(syncedExtraCount > 0 ? { extraMediaCount: syncedExtraCount } : {}),
           parts: sanitizedParts,
           ...(sanitizedStock.length > 0 ? { stockBySize: sanitizedStock } : {}),
+          ...(hasNewMeasurements ? { measurements: sanitizedMeasurements } : {}),
           ownerId: currentUid,
           createdAt: nowTs,
           updatedAt: nowTs,
         };
         const nextItems = [createdPeca, ...items];
         setItems(nextItems);
-        void writeCacheEntry('pecas', serializePecas(nextItems));
+        void writeCacheEntry(`${cachePrefix}pecas`, serializePecas(nextItems));
         showToast('success', `"${safeTitle}" publicada na vitrine!`);
         void notifyPdvPieceEvent(safeSold ? 'piece.sold' : 'piece.created', createdPeca);
       }
@@ -1818,13 +2026,13 @@ export default function App() {
 
     const runToggle = async () => {
       if (updatedParts) {
-        await updateDoc(doc(db, 'pecas', item.id), {
+        await updateDoc(getPecaDoc(activeLojaId, item.id), {
           parts: updatedParts,
           sold: nextSold,
           updatedAt: serverTimestamp(),
         });
       } else {
-        await updateDoc(doc(db, 'pecas', item.id), {
+        await updateDoc(getPecaDoc(activeLojaId, item.id), {
           sold: nextSold,
           updatedAt: serverTimestamp(),
         });
@@ -1853,7 +2061,7 @@ export default function App() {
       };
       const nextItems = items.map((it) => (it.id === item.id ? updatedItem : it));
       setItems(nextItems);
-      void writeCacheEntry('pecas', serializePecas(nextItems));
+      void writeCacheEntry(`${cachePrefix}pecas`, serializePecas(nextItems));
       showToast(
         'success',
         nextSold
@@ -1863,7 +2071,7 @@ export default function App() {
       void notifyPdvPieceEvent(nextSold ? 'piece.sold' : 'piece.updated', updatedItem);
     } catch (err) {
       try {
-        handleFirestoreError(err, OperationType.UPDATE, `pecas/${item.id}`);
+        handleFirestoreError(err, OperationType.UPDATE, `${basePath}pecas/${item.id}`);
       } catch (wrappedErr) {
         showToast('error', formatSaveErrorMessage(wrappedErr));
       }
@@ -1889,7 +2097,7 @@ export default function App() {
     const allSold = updatedParts.every((p) => p.sold);
 
     const runPartToggle = async () => {
-      await updateDoc(doc(db, 'pecas', item.id), {
+      await updateDoc(getPecaDoc(activeLojaId, item.id), {
         parts: updatedParts,
         sold: allSold,
         updatedAt: serverTimestamp(),
@@ -1913,7 +2121,7 @@ export default function App() {
       const updatedItem: Peca = { ...item, parts: updatedParts, sold: allSold, updatedAt: nowTs };
       const nextItems = items.map((it) => (it.id === item.id ? updatedItem : it));
       setItems(nextItems);
-      void writeCacheEntry('pecas', serializePecas(nextItems));
+      void writeCacheEntry(`${cachePrefix}pecas`, serializePecas(nextItems));
       showToast(
         'success',
         !target.sold
@@ -1925,7 +2133,7 @@ export default function App() {
       void notifyPdvPieceEvent(allSold && !target.sold ? 'piece.sold' : 'piece.updated', updatedItem);
     } catch (err) {
       try {
-        handleFirestoreError(err, OperationType.UPDATE, `pecas/${item.id}`);
+        handleFirestoreError(err, OperationType.UPDATE, `${basePath}pecas/${item.id}`);
       } catch (wrappedErr) {
         showToast('error', formatSaveErrorMessage(wrappedErr));
       }
@@ -1954,7 +2162,7 @@ export default function App() {
     const allZero = updatedStock.every((e) => e.qty <= 0);
 
     const runAdjust = async () => {
-      await updateDoc(doc(db, 'pecas', item.id), {
+      await updateDoc(getPecaDoc(activeLojaId, item.id), {
         stockBySize: updatedStock,
         size: derivedSize || item.size,
         sold: allZero,
@@ -1985,11 +2193,11 @@ export default function App() {
       };
       const nextItems = items.map((it) => (it.id === item.id ? updatedItem : it));
       setItems(nextItems);
-      void writeCacheEntry('pecas', serializePecas(nextItems));
+      void writeCacheEntry(`${cachePrefix}pecas`, serializePecas(nextItems));
       void notifyPdvPieceEvent(allZero && !item.sold ? 'piece.sold' : 'piece.updated', updatedItem);
     } catch (err) {
       try {
-        handleFirestoreError(err, OperationType.UPDATE, `pecas/${item.id}`);
+        handleFirestoreError(err, OperationType.UPDATE, `${basePath}pecas/${item.id}`);
       } catch (wrappedErr) {
         showToast('error', formatSaveErrorMessage(wrappedErr));
       }
@@ -2003,15 +2211,15 @@ export default function App() {
     setIsDeleting(true);
     try {
       await deleteAllPecaExtraMedia(targetId);
-      await deleteDoc(doc(db, 'pecas', targetId));
+      await deleteDoc(getPecaDoc(activeLojaId, targetId));
       const nextItems = items.filter((it) => it.id !== targetId);
       setItems(nextItems);
-      void writeCacheEntry('pecas', serializePecas(nextItems));
+      void writeCacheEntry(`${cachePrefix}pecas`, serializePecas(nextItems));
       showToast('success', `"${targetTitle}" removida da vitrine.`);
       setDeletingItem(null);
     } catch (err) {
       try {
-        handleFirestoreError(err, OperationType.DELETE, `pecas/${targetId}`);
+        handleFirestoreError(err, OperationType.DELETE, `${basePath}pecas/${targetId}`);
       } catch (wrappedErr) {
         showToast('error', formatSaveErrorMessage(wrappedErr));
       }
@@ -2053,7 +2261,7 @@ export default function App() {
       }
       const runLogoWrite = () => {
         const currentUid = (auth.currentUser || activeUser).uid;
-        return setDoc(doc(db, 'config', 'loja'), {
+        return setDoc(getConfigDoc(activeLojaId, 'loja'), {
           logoUrl: compressed,
           storefront: safeStorefront,
           updatedBy: currentUid,
@@ -2072,11 +2280,11 @@ export default function App() {
         }
       }
       setLogoUrl(compressed);
-      void writeCacheEntry('logo', compressed);
+      void writeCacheEntry(`${cachePrefix}logo`, compressed);
       showToast('success', 'Logomarca atualizada na nuvem para todas as clientes!');
     } catch (err) {
       try {
-        handleFirestoreError(err, OperationType.WRITE, 'config/loja');
+        handleFirestoreError(err, OperationType.WRITE, `${basePath}config/loja`);
       } catch (wrappedErr) {
         showToast('error', formatSaveErrorMessage(wrappedErr));
       }
@@ -2139,7 +2347,7 @@ export default function App() {
 
     const runStorefrontWrite = () => {
       const currentUid = (auth.currentUser || activeUser).uid;
-      return setDoc(doc(db, 'config', 'loja'), {
+      return setDoc(getConfigDoc(activeLojaId, 'loja'), {
         logoUrl: safeLogoUrl,
         storefront: sanitized,
         updatedBy: currentUid,
@@ -2164,11 +2372,11 @@ export default function App() {
         }
       }
       setStorefront(sanitized);
-      void writeCacheEntry('storefront', sanitized);
+      void writeCacheEntry(`${cachePrefix}storefront`, sanitized);
       showToast('success', 'Alterações do site salvas e publicadas!');
     } catch (err) {
       try {
-        handleFirestoreError(err, OperationType.WRITE, 'config/loja');
+        handleFirestoreError(err, OperationType.WRITE, `${basePath}config/loja`);
       } catch (wrappedErr) {
         const baseMsg = formatSaveErrorMessage(wrappedErr);
         const kb = Math.round(totalSize / 1024);
@@ -2215,7 +2423,7 @@ export default function App() {
 
     const runVitrineWrite = () => {
       const currentUid = (auth.currentUser || activeUser).uid;
-      return setDoc(doc(db, 'vitrine', slotId), {
+      return setDoc(getVitrineDoc(activeLojaId, slotId), {
         imageUrl: safeImageUrl,
         caption: safeCaption,
         badgeText: safeBadge,
@@ -2255,7 +2463,7 @@ export default function App() {
         },
       };
       setCloudSlides(nextSlides);
-      void writeCacheEntry('vitrine', serializeVitrineSlides(nextSlides));
+      void writeCacheEntry(`${cachePrefix}vitrine`, serializeVitrineSlides(nextSlides));
       showToast(
         'success',
         visible
@@ -2264,7 +2472,7 @@ export default function App() {
       );
     } catch (err) {
       try {
-        handleFirestoreError(err, OperationType.WRITE, `vitrine/${slotId}`);
+        handleFirestoreError(err, OperationType.WRITE, `${basePath}vitrine/${slotId}`);
       } catch (wrappedErr) {
         throw new Error(formatSaveErrorMessage(wrappedErr));
       }
@@ -2274,15 +2482,15 @@ export default function App() {
   const handleRestoreDefaultVitrineSlide = async (slotId: VitrineSlotId) => {
     if (!user || !isAdmin) return;
     try {
-      await deleteDoc(doc(db, 'vitrine', slotId));
+      await deleteDoc(getVitrineDoc(activeLojaId, slotId));
       const nextSlides = { ...cloudSlides };
       delete nextSlides[slotId];
       setCloudSlides(nextSlides);
-      void writeCacheEntry('vitrine', serializeVitrineSlides(nextSlides));
+      void writeCacheEntry(`${cachePrefix}vitrine`, serializeVitrineSlides(nextSlides));
       showToast('success', 'Item da vitrine atualizado.');
     } catch (err) {
       try {
-        handleFirestoreError(err, OperationType.DELETE, `vitrine/${slotId}`);
+        handleFirestoreError(err, OperationType.DELETE, `${basePath}vitrine/${slotId}`);
       } catch (wrappedErr) {
         throw new Error(formatSaveErrorMessage(wrappedErr));
       }
@@ -2391,8 +2599,8 @@ export default function App() {
     acceptedCommitment: boolean;
   }) => {
     const slotKey = buildSlotKey(payload.date, payload.time);
-    const bookingRef = doc(collection(db, 'agendamentos'));
-    const slotRef = doc(db, 'agenda_slots', slotKey);
+    const bookingRef = doc(getAgendamentosCollection(activeLojaId));
+    const slotRef = getAgendaSlotDoc(activeLojaId, slotKey);
 
     const safeName = sliceUtf8Bytes(payload.clientName.trim(), SCHEMA_LIMITS.AGENDAMENTO_NAME_MAX);
     const safeWhats = sliceUtf8Bytes(payload.whatsapp.trim(), SCHEMA_LIMITS.AGENDAMENTO_WHATS_MAX);
@@ -2468,7 +2676,7 @@ export default function App() {
 
     try {
       if (current?.status === 'blocked') {
-        await deleteDoc(doc(db, 'agenda_slots', slotKey));
+        await deleteDoc(getAgendaSlotDoc(activeLojaId, slotKey));
         setAgendaSlots((prev) => {
           const next = { ...prev };
           delete next[slotKey];
@@ -2476,7 +2684,7 @@ export default function App() {
         });
         showToast('success', `Horário ${time} liberado no calendário.`);
       } else if (!current) {
-        await setDoc(doc(db, 'agenda_slots', slotKey), {
+        await setDoc(getAgendaSlotDoc(activeLojaId, slotKey), {
           date,
           time,
           status: 'blocked',
@@ -2507,8 +2715,8 @@ export default function App() {
     if (!activeUser || !isAdmin) return;
 
     const batch = writeBatch(db);
-    const agRef = doc(db, 'agendamentos', item.id);
-    const slotRef = doc(db, 'agenda_slots', item.slotKey);
+    const agRef = getAgendamentoDoc(activeLojaId, item.id);
+    const slotRef = getAgendaSlotDoc(activeLojaId, item.slotKey);
 
     batch.update(agRef, {
       status: nextStatus,
@@ -2574,10 +2782,10 @@ export default function App() {
     if (!activeUser || !isAdmin) return;
     try {
       const batch = writeBatch(db);
-      batch.delete(doc(db, 'agendamentos', item.id));
+      batch.delete(getAgendamentoDoc(activeLojaId, item.id));
       const existingSlot = agendaSlots[item.slotKey];
       if (existingSlot && existingSlot.status !== 'blocked') {
-        batch.delete(doc(db, 'agenda_slots', item.slotKey));
+        batch.delete(getAgendaSlotDoc(activeLojaId, item.slotKey));
       }
       await batch.commit();
 
@@ -2639,7 +2847,7 @@ export default function App() {
     );
 
     try {
-      const ref = await addDoc(collection(db, 'comunicados'), {
+      const ref = await addDoc(getComunicadosCollection(activeLojaId), {
         title: safeTitle,
         body: safeBody,
         tag: payload.tag,
@@ -2664,7 +2872,7 @@ export default function App() {
       showToast('success', 'Comunicado publicado para todas as clientes e alerta enviado!');
     } catch (err) {
       try {
-        handleFirestoreError(err, OperationType.CREATE, 'comunicados');
+        handleFirestoreError(err, OperationType.CREATE, `${basePath}comunicados`);
       } catch (wrapped) {
         throw new Error(formatSaveErrorMessage(wrapped));
       }
@@ -2675,12 +2883,12 @@ export default function App() {
     const activeUser = auth.currentUser || user;
     if (!activeUser || !isAdmin) return;
     try {
-      await deleteDoc(doc(db, 'comunicados', id));
+      await deleteDoc(getComunicadoDoc(activeLojaId, id));
       setComunicados((prev) => prev.filter((c) => c.id !== id));
       showToast('success', 'Comunicado removido.');
     } catch (err) {
       try {
-        handleFirestoreError(err, OperationType.DELETE, `comunicados/${id}`);
+        handleFirestoreError(err, OperationType.DELETE, `${basePath}comunicados/${id}`);
       } catch (wrapped) {
         throw new Error(formatSaveErrorMessage(wrapped));
       }
@@ -2716,6 +2924,136 @@ export default function App() {
 
   if (fatalError) {
     throw fatalError;
+  }
+
+  const handleCopyCurrentStoreLink = async () => {
+    const url = buildLojaShareUrl(activeLojaId);
+    try {
+      await navigator.clipboard.writeText(url);
+      showToast('success', 'Link da sua loja copiado!');
+    } catch {
+      showToast('error', `Copie o link: ${url}`);
+    }
+  };
+
+  const handleGoToStore = (slug: string | null) => {
+    window.location.href = buildLojaShareUrl(slug);
+  };
+
+  const renewalWhatsLink = buildWhatsAppLink(
+    STORE_INFO.whatsappNumber,
+    `Olá Denise! Quero ativar/renovar minha loja "${lojaMeta?.brandName || activeLojaId}" (?loja=${activeLojaId || ''}) no Site Inteligente para Lojista.`,
+  );
+
+  if (activeLojaId && !isLoadingLojaMeta && lojaNotFound) {
+    return (
+      <div className="min-h-screen bg-linho text-texto flex items-center justify-center p-4">
+        <div className="w-full max-w-md bg-linho-card border border-[#E2D9C8] rounded-2xl p-6 text-center space-y-4 shadow-sm">
+          <Store className="w-10 h-10 text-oliva mx-auto" aria-hidden="true" />
+          <h1 className="font-serif text-2xl font-bold text-oliva-escuro">Loja não encontrada</h1>
+          <p className="text-sm text-[#5E635A] leading-relaxed">
+            Não encontramos nenhuma loja com o código <strong>?loja={activeLojaId}</strong>.
+          </p>
+          <div className="flex flex-col gap-2.5 pt-2">
+            <button
+              type="button"
+              onClick={() => setIsCreateStoreOpen(true)}
+              className="w-full px-5 py-3 rounded-xl bg-oliva text-white text-sm font-semibold hover:bg-oliva-escuro transition-colors cursor-pointer"
+            >
+              Criar Minha Loja
+            </button>
+            <button
+              type="button"
+              onClick={() => handleGoToStore(null)}
+              className="w-full px-5 py-2.5 rounded-xl border border-[#D8CEBB] bg-linho text-oliva-escuro text-xs font-semibold hover:bg-[#EAE2D3] transition-colors cursor-pointer"
+            >
+              Voltar para a Loja Principal
+            </button>
+          </div>
+          <CreateStoreModal
+            isOpen={isCreateStoreOpen}
+            signedInUser={user}
+            existingLojaId={ownedLojaId}
+            onClose={() => setIsCreateStoreOpen(false)}
+            onCreated={(slug) => handleGoToStore(slug)}
+            onSignInGoogle={handleSignInGoogleFromModal}
+          />
+        </div>
+      </div>
+    );
+  }
+
+  if (isStoreLocked) {
+    const lockedReasonText =
+      storeAccess.reason === 'trial_expired'
+        ? 'Esta loja está reservada e aguardando ativação do plano mensal para liberar o painel e a vitrine.'
+        : storeAccess.reason === 'subscription_expired'
+          ? 'A assinatura mensal desta loja está vencida.'
+          : 'Esta loja está temporariamente pausada pela administração.';
+    return (
+      <div className="min-h-screen bg-linho text-texto flex items-center justify-center p-4">
+        <div className="w-full max-w-md bg-linho-card border border-dourado rounded-2xl p-6 sm:p-7 text-center space-y-4 shadow-md">
+          <div className="w-12 h-12 rounded-2xl bg-[#FEF3C7] border border-[#F59E0B] flex items-center justify-center mx-auto">
+            <Lock className="w-6 h-6 text-[#92400E]" aria-hidden="true" />
+          </div>
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-oliva">
+              Site Inteligente para Lojista
+            </p>
+            <h1 className="font-serif text-2xl font-bold text-oliva-escuro mt-1">
+              {lojaMeta?.brandName || activeLojaId}
+            </h1>
+          </div>
+          <p className="text-sm text-[#5E635A] leading-relaxed">
+            {lockedReasonText} Nenhum produto ou foto foi apagado — assim que o plano for ativado,
+            a vitrine e o painel voltam imediatamente.
+          </p>
+          <div className="flex flex-col gap-2.5 pt-2">
+            <button
+              type="button"
+              onClick={() => setIsCheckoutOpen(true)}
+              className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-oliva text-white text-sm font-bold hover:bg-oliva-escuro transition-colors cursor-pointer"
+            >
+              <CreditCard className="w-4 h-4" aria-hidden="true" />
+              <span>Pagar / Ativar Loja no Site</span>
+            </button>
+            <a
+              href={renewalWhatsLink}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center justify-center gap-1.5 py-1 text-xs font-semibold text-[#5E635A] hover:text-oliva-escuro underline"
+            >
+              <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Já pagou ou precisa de suporte? WhatsApp</span>
+            </a>
+            <button
+              type="button"
+              onClick={() => handleGoToStore(null)}
+              className="w-full px-5 py-2.5 rounded-xl border border-[#D8CEBB] bg-linho text-oliva-escuro text-xs font-semibold hover:bg-[#EAE2D3] transition-colors cursor-pointer"
+            >
+              Ir para a Página Principal
+            </button>
+            {user && (
+              <button
+                type="button"
+                onClick={() => void handleSignOut()}
+                className="text-xs font-semibold text-[#666B62] hover:text-oliva-escuro underline cursor-pointer pt-1"
+              >
+                Sair da conta ({user.email})
+              </button>
+            )}
+          </div>
+          <PlansCheckoutModal
+            isOpen={isCheckoutOpen}
+            initialTab="site"
+            storeSlug={activeLojaId}
+            whatsappNumber={STORE_INFO.whatsappNumber}
+            onClose={() => setIsCheckoutOpen(false)}
+            onToast={showToast}
+          />
+        </div>
+      </div>
+    );
   }
 
   return (
@@ -2901,16 +3239,56 @@ export default function App() {
 
         {/* Catalog Section */}
         <section id="vitrine" className="max-w-[1200px] mx-auto px-4 sm:px-6 pt-2">
+          {isAdminMode && isAdmin && activeLojaId && storeAccess.reason === 'trial' && (
+            <div className="mb-4 bg-[#FEF3C7] border border-[#F59E0B] text-[#92400E] rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <p className="font-semibold">
+                Período de cortesia ativo: restam{' '}
+                <strong>{storeAccess.daysLeft} dia(s)</strong> na loja{' '}
+                <strong>{lojaMeta?.brandName || activeLojaId}</strong>.
+              </p>
+              <a
+                href={renewalWhatsLink}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#92400E] text-white font-bold hover:opacity-90 transition-opacity"
+              >
+                <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Ativar Plano</span>
+              </a>
+            </div>
+          )}
+
           {/* Admin Toolbar */}
           {isAdminMode && isAdmin && (
             <div className="mb-6 bg-linho-card border border-dourado rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <p className="text-xs font-semibold uppercase tracking-[0.12em] text-oliva">
-                  Painel da Administradora
+                  {activeLojaId ? `Painel da Loja (${activeLojaId})` : 'Painel da Administradora'}
                 </p>
                 <p className="text-xs text-[#666B62] mt-0.5">Conectada como {user?.email}</p>
               </div>
               <div className="flex flex-wrap items-center gap-2.5">
+                {isSuperAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => setIsSuperAdminStoresOpen(true)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-oliva-escuro text-[#F7E7C4] text-xs font-bold hover:opacity-95 transition-opacity cursor-pointer"
+                  >
+                    <ShieldCheck className="w-4 h-4" aria-hidden="true" />
+                    <span>Minhas Lojas (SaaS)</span>
+                  </button>
+                )}
+
+                {activeLojaId && (
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyCurrentStoreLink()}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-dourado bg-linho text-oliva-escuro text-xs font-semibold hover:bg-[#EAE2D3] transition-colors cursor-pointer"
+                  >
+                    <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Copiar Link da Loja</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => openNewPecaModal('vestidos', '')}
@@ -3044,6 +3422,8 @@ export default function App() {
               </div>
             </div>
           )}
+
+          {isAdminMode && isAdmin && <AdminStockSummary items={items} />}
 
           {quotaExceeded && (
             <div
@@ -3273,6 +3653,43 @@ export default function App() {
             )}
           </div>
         )}
+        <div className="pt-3 mt-3 border-t border-[#E2D9C8]/70 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-[11px]">
+          <button
+            type="button"
+            onClick={() => openInfoPage('sobre')}
+            className="font-semibold text-oliva hover:underline cursor-pointer"
+          >
+            Sobre o App &amp; Planos
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsLoginModalOpen(true)}
+            className="hover:text-oliva-escuro hover:underline cursor-pointer"
+          >
+            Área do Lojista
+          </button>
+          <button
+            type="button"
+            onClick={() => openInfoPage('termos')}
+            className="hover:text-oliva-escuro hover:underline cursor-pointer"
+          >
+            Termos de Uso
+          </button>
+          <button
+            type="button"
+            onClick={() => openInfoPage('privacidade')}
+            className="hover:text-oliva-escuro hover:underline cursor-pointer"
+          >
+            Política de Privacidade
+          </button>
+          <button
+            type="button"
+            onClick={() => openInfoPage('excluir-conta')}
+            className="hover:text-oliva-escuro hover:underline cursor-pointer"
+          >
+            Excluir Conta
+          </button>
+        </div>
       </footer>
 
       {/* Compact Sticky WhatsApp CTA */}
@@ -3397,6 +3814,59 @@ export default function App() {
         onClose={() => setIsPushComposerOpen(false)}
         onPublish={handlePublishComunicado}
         onDelete={handleDeleteComunicado}
+      />
+
+      <LoginModal
+        isOpen={isLoginModalOpen}
+        brandName={storefront.brandName}
+        logoUrl={logoUrl}
+        isAuthLoading={isAuthLoading}
+        signedInEmail={user?.email}
+        isAdmin={isAdmin}
+        ownedLojaId={ownedLojaId}
+        isTenantStore={Boolean(activeLojaId)}
+        onClose={() => setIsLoginModalOpen(false)}
+        onSignInGoogle={handleSignInGoogleFromModal}
+        onSignOut={handleSignOut}
+        onEnterAdminPanel={() => setIsAdminMode(true)}
+        onOpenInfoPage={openInfoPage}
+        onOpenCreateStore={() => setIsCreateStoreOpen(true)}
+        onGoToOwnedStore={(slug) => handleGoToStore(slug)}
+      />
+
+      <CreateStoreModal
+        isOpen={isCreateStoreOpen}
+        signedInUser={user}
+        existingLojaId={ownedLojaId}
+        onClose={() => setIsCreateStoreOpen(false)}
+        onCreated={(slug) => handleGoToStore(slug)}
+        onSignInGoogle={handleSignInGoogleFromModal}
+      />
+
+      <SuperAdminStoresModal
+        isOpen={isSuperAdminStoresOpen}
+        onClose={() => setIsSuperAdminStoresOpen(false)}
+        onToast={showToast}
+      />
+
+      <InfoPagesModal
+        isOpen={isInfoPageOpen}
+        initialTab={infoPageTab}
+        brandName={storefront.brandName}
+        whatsappNumber={storeWa.number}
+        whatsappDisplay={storeWa.display}
+        onClose={closeInfoPage}
+        onOpenLogin={() => setIsLoginModalOpen(true)}
+        onOpenCheckout={() => setIsCheckoutOpen(true)}
+      />
+
+      <PlansCheckoutModal
+        isOpen={isCheckoutOpen}
+        initialTab="site"
+        storeSlug={activeLojaId}
+        whatsappNumber={STORE_INFO.whatsappNumber}
+        onClose={() => setIsCheckoutOpen(false)}
+        onToast={showToast}
       />
     </div>
   );

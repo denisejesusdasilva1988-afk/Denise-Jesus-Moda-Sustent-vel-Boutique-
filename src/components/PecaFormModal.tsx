@@ -7,6 +7,7 @@ import {
   Minus,
   Plus,
   RotateCcw,
+  Ruler,
   Star,
   Tag,
   Trash2,
@@ -19,6 +20,7 @@ import {
   PART_PRESET_SUGGESTIONS,
   Peca,
   PecaCategory,
+  PecaMeasurements,
   PecaPart,
   SCHEMA_LIMITS,
   SIZE_PRESETS,
@@ -28,6 +30,8 @@ import {
   compressImageToDataUrl,
   compressVideoToDataUrl,
   formatSaveErrorMessage,
+  MEASUREMENT_FIELDS,
+  normalizeMeasurements,
   normalizeVideoUrlInput,
   parseVideoSource,
   sumPartsPrice,
@@ -53,6 +57,7 @@ interface PecaFormModalProps {
     media: MediaItem[];
     parts: PecaPart[];
     stockBySize: SizeStockItem[];
+    measurements?: PecaMeasurements;
     sold: boolean;
   }) => Promise<void>;
   saveProgressText?: string | null;
@@ -81,6 +86,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
   const [sku, setSku] = useState('');
   const [brand, setBrand] = useState('');
   const [buyCost, setBuyCost] = useState('');
+  const [measurements, setMeasurements] = useState<PecaMeasurements>({});
   const [media, setMedia] = useState<MediaItem[]>([]);
   const [isSetMode, setIsSetMode] = useState(false);
   const [isStockMode, setIsStockMode] = useState(false);
@@ -116,6 +122,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
       setSku(editingItem.sku || '');
       setBrand(editingItem.brand || '');
       setBuyCost(editingItem.buyCost || '');
+      setMeasurements(normalizeMeasurements(editingItem.measurements));
       setMedia(editingItem.media || []);
       setIsSetMode(existingParts.length > 0);
       setParts(existingParts.map((p) => ({ ...p })));
@@ -132,6 +139,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
       setSku('');
       setBrand('');
       setBuyCost('');
+      setMeasurements({});
       setMedia([]);
       setIsSetMode(false);
       setIsStockMode(false);
@@ -632,6 +640,12 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
             ? editingItem.sold
             : false;
 
+    const finalMeasurements = normalizeMeasurements(measurements);
+    const hasFinalMeasurements = Object.keys(finalMeasurements).length > 0;
+    const prevHasMeasurements = Boolean(
+      editingItem?.measurements && Object.keys(editingItem.measurements).length > 0,
+    );
+
     setErrorMsg(null);
     setShowConvertToSingleHint(false);
     setShowReauthHint(false);
@@ -650,6 +664,9 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
         media: finalMedia,
         parts: finalParts,
         stockBySize: finalStock,
+        ...(hasFinalMeasurements || prevHasMeasurements
+          ? { measurements: finalMeasurements }
+          : {}),
         sold: nextSold,
       });
       onClose();
@@ -1233,6 +1250,84 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
               }
               className="w-full px-3.5 py-2.5 rounded-xl border border-[#E2D9C8] bg-white text-sm text-texto focus:outline-none focus:border-oliva resize-none"
             />
+          </div>
+
+          {/* Medidas da Peça em Centímetros */}
+          <div className="bg-linho border border-[#E2D9C8] rounded-xl p-3 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[11px] font-bold uppercase tracking-wide text-oliva flex items-center gap-1.5">
+                <Ruler className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>Medidas da Peça em cm (recomendado)</span>
+              </p>
+              {Object.values(measurements).some((v) => v && v.trim().length > 0) && (
+                <button
+                  type="button"
+                  onClick={() => setMeasurements({})}
+                  className="text-[10px] font-semibold text-[#666B62] hover:text-[#991B1B] cursor-pointer"
+                >
+                  Limpar medidas
+                </button>
+              )}
+            </div>
+            <p className="text-[11px] text-[#666B62] leading-snug">
+              Meça com fita métrica (nova, seminova ou brechó). Inclua o <strong>Braço (Largura)</strong> para evitar mangas apertadas em roupas maiores/plus size — cada marca tem uma modelagem diferente.
+            </p>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              {MEASUREMENT_FIELDS.map((field) => (
+                <div key={field.key}>
+                  <label
+                    htmlFor={`peca-measure-${field.key}`}
+                    className="block text-[11px] font-semibold text-oliva-escuro mb-1"
+                  >
+                    {field.label}
+                  </label>
+                  <div className="relative">
+                    <input
+                      id={`peca-measure-${field.key}`}
+                      type="text"
+                      maxLength={SCHEMA_LIMITS.MEASUREMENT_VALUE_MAX}
+                      value={measurements[field.key] || ''}
+                      onChange={(e) =>
+                        setMeasurements((prev) => ({
+                          ...prev,
+                          [field.key]: e.target.value,
+                        }))
+                      }
+                      placeholder={field.placeholder}
+                      className="w-full pl-2.5 pr-7 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs text-texto tabular-nums focus:outline-none focus:border-oliva"
+                    />
+                    <span
+                      aria-hidden="true"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-semibold text-[#666B62] pointer-events-none"
+                    >
+                      cm
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div>
+              <label
+                htmlFor="peca-measure-nota"
+                className="block text-[11px] font-semibold text-oliva-escuro mb-1"
+              >
+                Observação de caimento / etiqueta (opcional)
+              </label>
+              <input
+                id="peca-measure-nota"
+                type="text"
+                maxLength={SCHEMA_LIMITS.MEASUREMENT_NOTE_MAX}
+                value={measurements.nota || ''}
+                onChange={(e) =>
+                  setMeasurements((prev) => ({
+                    ...prev,
+                    nota: e.target.value,
+                  }))
+                }
+                placeholder="Ex: Etiqueta diz G, mas veste M/40 · Tecido estica pouco"
+                className="w-full px-2.5 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs text-texto focus:outline-none focus:border-oliva"
+              />
+            </div>
           </div>
 
           {/* Optional PDV & Accounting Fields */}

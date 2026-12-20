@@ -14,6 +14,20 @@ import { db } from '../firebase';
 import { MediaItem, Peca, SCHEMA_LIMITS } from '../types';
 import { shrinkImageDataUrl } from './media';
 import { readCacheEntry, writeCacheEntry } from './storeCache';
+import {
+  getLojaBasePrefix,
+  getPecaMidiaDoc,
+  getPecaMidiasCollection,
+} from './tenantPaths';
+
+let activeMediaLojaId: string | null = null;
+
+export function setMediaStoreLojaId(lojaId: string | null): void {
+  activeMediaLojaId = lojaId;
+}
+
+const getMediaCacheKey = (pecaId: string) =>
+  `${activeMediaLojaId ? `loja_${activeMediaLojaId}_` : ''}${pecaId}`;
 
 export interface StoredExtraMediaDoc {
   docId: string;
@@ -91,7 +105,7 @@ export function getCachedFullMedia(item: Peca): MediaItem[] | null {
   if (!item.extraMediaCount || item.extraMediaCount <= 0) {
     return inlineMedia;
   }
-  const cached = memoryExtraCache.get(item.id);
+  const cached = memoryExtraCache.get(getMediaCacheKey(item.id));
   const currentUpdatedMs = item.updatedAt?.toMillis?.() ?? 0;
   if (cached && cached.updatedAtMs >= currentUpdatedMs && cached.items.length > 0) {
     return [...inlineMedia, ...cached.items];
@@ -152,7 +166,7 @@ export async function splitMediaForStorage(mediaList: MediaItem[]): Promise<{
 
 export async function fetchPecaExtraMediaDocs(pecaId: string): Promise<StoredExtraMediaDoc[]> {
   const q = query(
-    collection(db, 'pecas', pecaId, 'midias'),
+    getPecaMidiasCollection(activeMediaLojaId, pecaId),
     where('order', '>=', 0),
     where('order', '<=', SCHEMA_LIMITS.MEDIA_SUBCOLLECTION_MAX),
     limit(SCHEMA_LIMITS.MEDIA_SUBCOLLECTION_MAX + 1),
@@ -193,15 +207,16 @@ export async function fetchFullPecaMedia(
 
   const currentUpdatedMs = item.updatedAt?.toMillis?.() ?? 0;
 
+  const cacheKey = getMediaCacheKey(item.id);
   if (!forceRefresh) {
-    const mem = memoryExtraCache.get(item.id);
+    const mem = memoryExtraCache.get(cacheKey);
     if (mem && mem.updatedAtMs >= currentUpdatedMs && mem.items.length > 0) {
       return [...inlineMedia, ...mem.items];
     }
 
-    const idb = await readCacheEntry<CachedExtraMediaPayload>(`midias_${item.id}`);
+    const idb = await readCacheEntry<CachedExtraMediaPayload>(`midias_${cacheKey}`);
     if (idb?.value && idb.value.updatedAtMs >= currentUpdatedMs && idb.value.items.length > 0) {
-      memoryExtraCache.set(item.id, idb.value);
+      memoryExtraCache.set(cacheKey, idb.value);
       return [...inlineMedia, ...idb.value.items];
     }
   }
@@ -212,8 +227,8 @@ export async function fetchFullPecaMedia(
     updatedAtMs: currentUpdatedMs || Date.now(),
     items: extraItems,
   };
-  memoryExtraCache.set(item.id, cachePayload);
-  void writeCacheEntry(`midias_${item.id}`, cachePayload);
+  memoryExtraCache.set(cacheKey, cachePayload);
+  void writeCacheEntry(`midias_${cacheKey}`, cachePayload);
 
   return [...inlineMedia, ...extraItems];
 }
@@ -223,16 +238,17 @@ export function setExtraMediaCache(
   extraItems: MediaItem[],
   updatedAtMs: number,
 ): void {
+  const cacheKey = getMediaCacheKey(pecaId);
   const payload: CachedExtraMediaPayload = {
     updatedAtMs,
     items: extraItems,
   };
-  memoryExtraCache.set(pecaId, payload);
-  void writeCacheEntry(`midias_${pecaId}`, payload);
+  memoryExtraCache.set(cacheKey, payload);
+  void writeCacheEntry(`midias_${cacheKey}`, payload);
 }
 
 export function clearExtraMediaCache(pecaId: string): void {
-  memoryExtraCache.delete(pecaId);
+  memoryExtraCache.delete(getMediaCacheKey(pecaId));
 }
 
 export async function syncPecaExtraMedia(
@@ -265,10 +281,10 @@ export async function syncPecaExtraMedia(
       const nextLabel = item.label || '';
 
       if (matched.order !== order || prevPart !== nextPart || prevLabel !== nextLabel) {
-        const docPath = `pecas/${pecaId}/midias/${matched.docId}`;
+        const docPath = `${getLojaBasePrefix(activeMediaLojaId)}pecas/${pecaId}/midias/${matched.docId}`;
         ops.push(async () => {
           onOperationChange?.('update', docPath);
-          await updateDoc(doc(db, 'pecas', pecaId, 'midias', matched.docId), {
+          await updateDoc(getPecaMidiaDoc(activeMediaLojaId, pecaId, matched.docId), {
             order,
             partId: nextPart,
             label: nextLabel,
@@ -279,7 +295,7 @@ export async function syncPecaExtraMedia(
     }
 
     const newDocId = `m_${Date.now().toString(36)}_${order}_${Math.random().toString(36).slice(2, 6)}`;
-    const docPath = `pecas/${pecaId}/midias/${newDocId}`;
+    const docPath = `${getLojaBasePrefix(activeMediaLojaId)}pecas/${pecaId}/midias/${newDocId}`;
     ops.push(async () => {
       onOperationChange?.('create', docPath);
       const payload = {
@@ -292,11 +308,11 @@ export async function syncPecaExtraMedia(
         createdAt: serverTimestamp(),
       };
       try {
-        await setDoc(doc(db, 'pecas', pecaId, 'midias', newDocId), payload);
+        await setDoc(getPecaMidiaDoc(activeMediaLojaId, pecaId, newDocId), payload);
       } catch (err) {
         if (isPermissionDeniedError(err)) {
           await waitMs(450);
-          await setDoc(doc(db, 'pecas', pecaId, 'midias', newDocId), payload);
+          await setDoc(getPecaMidiaDoc(activeMediaLojaId, pecaId, newDocId), payload);
           return;
         }
         throw err;
@@ -307,10 +323,10 @@ export async function syncPecaExtraMedia(
   // Remove docs that were deleted from the gallery
   existingDocs.forEach((docEntry) => {
     if (!matchedDocIds.has(docEntry.docId)) {
-      const docPath = `pecas/${pecaId}/midias/${docEntry.docId}`;
+      const docPath = `${getLojaBasePrefix(activeMediaLojaId)}pecas/${pecaId}/midias/${docEntry.docId}`;
       ops.push(async () => {
         onOperationChange?.('delete', docPath);
-        await deleteDoc(doc(db, 'pecas', pecaId, 'midias', docEntry.docId));
+        await deleteDoc(getPecaMidiaDoc(activeMediaLojaId, pecaId, docEntry.docId));
       });
     }
   });
@@ -328,7 +344,7 @@ export async function deleteAllPecaExtraMedia(pecaId: string): Promise<void> {
   try {
     const existingDocs = await fetchPecaExtraMediaDocs(pecaId);
     for (const docEntry of existingDocs) {
-      await deleteDoc(doc(db, 'pecas', pecaId, 'midias', docEntry.docId));
+      await deleteDoc(getPecaMidiaDoc(activeMediaLojaId, pecaId, docEntry.docId));
     }
   } finally {
     clearExtraMediaCache(pecaId);
