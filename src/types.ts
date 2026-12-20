@@ -43,6 +43,7 @@ export interface Peca {
   buyCost?: string;
   sold: boolean;
   media: MediaItem[];
+  extraMediaCount?: number;
   parts?: PecaPart[];
   ownerId: string;
   createdAt?: Timestamp | null;
@@ -398,8 +399,11 @@ export const SCHEMA_LIMITS = {
   BUY_COST_MAX: 30,
   PDV_TOKEN_MAX: 256,
   CAPTION_MAX: 120,
-  MEDIA_MAX_ITEMS: 15,
-  MEDIA_SRC_MAX_CHARS: 450000,
+  MEDIA_MAX_ITEMS: 25,
+  MEDIA_INLINE_MAX_ITEMS: 4,
+  MEDIA_MAX_INLINE_VIDEOS: 3,
+  MEDIA_SRC_MAX_CHARS: 720000,
+  MEDIA_SUBCOLLECTION_MAX: 29,
   LOGO_SRC_MAX_CHARS: 450000,
   VITRINE_MAX_SLIDES: 10,
   PARTS_MAX_ITEMS: 8,

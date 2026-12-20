@@ -400,8 +400,8 @@ async function transcodeVideoClip(
 
     stream = captureFn.call(canvas, options.fps);
     const videoBitsPerSecond = Math.max(
-      85000,
-      Math.min(230000, Math.floor((options.targetBytes * 8) / Math.max(usedDurationSec, 2))),
+      110000,
+      Math.min(360000, Math.floor((options.targetBytes * 8) / Math.max(usedDurationSec, 2))),
     );
 
     const { recorder, mimeType } = createSafeMediaRecorder(stream, videoBitsPerSecond);
@@ -544,8 +544,8 @@ export async function compressVideoToDataUrl(
   file: File,
   onProgress?: (percent: number) => void,
 ): Promise<VideoCompressionResult> {
-  // Fast path if the user already picked a tiny video under ~320 KB (fits base64 <= 450KB)
-  if (file.size <= 320 * 1024) {
+  // Fast path if the user already picked a compact video under ~500 KB (keeps original audio!)
+  if (file.size <= 500 * 1024) {
     onProgress?.(50);
     const directUrl = await blobToDataUrl(file);
     if (directUrl.length <= SCHEMA_LIMITS.MEDIA_SRC_MAX_CHARS) {
@@ -561,30 +561,30 @@ export async function compressVideoToDataUrl(
 
   onProgress?.(4);
   const firstPass = await transcodeVideoClip(file, {
-    maxDimension: 320,
-    maxDurationSec: 14,
-    targetBytes: 235000,
-    fps: 12,
+    maxDimension: 420,
+    maxDurationSec: 20,
+    targetBytes: 380000,
+    fps: 15,
     onProgress,
   });
 
-  if (firstPass.dataUrl.length <= SCHEMA_LIMITS.MEDIA_SRC_MAX_CHARS - 12000) {
+  if (firstPass.dataUrl.length <= 640000) {
     return firstPass;
   }
 
-  // Fallback pass for dense footage so up to 10s stays comfortably under Firestore limits
+  // Fallback pass for dense footage so up to 15s stays comfortably inside a single media doc
   onProgress?.(5);
   const compactPass = await transcodeVideoClip(file, {
-    maxDimension: 260,
-    maxDurationSec: 10,
-    targetBytes: 185000,
-    fps: 10,
+    maxDimension: 320,
+    maxDurationSec: 15,
+    targetBytes: 260000,
+    fps: 12,
     onProgress,
   });
 
   if (compactPass.dataUrl.length > SCHEMA_LIMITS.MEDIA_SRC_MAX_CHARS) {
     throw new Error(
-      'Este vídeo continuou pesado após a compactação. Envie um clipe de até 10 segundos ou cole o link do YouTube, Reels ou Google Drive abaixo.',
+      'Este vídeo continuou pesado após a compactação. Envie um clipe de até 15 segundos ou cole o link do YouTube, Reels ou Google Drive abaixo.',
     );
   }
 

@@ -26,9 +26,9 @@ import {
   formatSaveErrorMessage,
   normalizeVideoUrlInput,
   parseVideoSource,
-  shrinkImageDataUrl,
   sumPartsPrice,
 } from '../utils/media';
+import { fetchFullPecaMedia } from '../utils/pecaMediaStore';
 
 interface PecaFormModalProps {
   isOpen: boolean;
@@ -50,6 +50,7 @@ interface PecaFormModalProps {
     parts: PecaPart[];
     sold: boolean;
   }) => Promise<void>;
+  saveProgressText?: string | null;
   onReauthGoogle?: () => Promise<boolean>;
 }
 
@@ -63,6 +64,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
   defaultBadgeText = '',
   onClose,
   onSave,
+  saveProgressText,
   onReauthGoogle,
 }) => {
   const [title, setTitle] = useState('');
@@ -89,6 +91,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
     null,
   );
   const [isProcessingMedia, setIsProcessingMedia] = useState(false);
+  const [isLoadingExtraMedia, setIsLoadingExtraMedia] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
@@ -129,6 +132,32 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
     setShowReauthHint(false);
     setVideoNote(null);
     setVideoProgress(null);
+    setIsLoadingExtraMedia(false);
+
+    if (editingItem && editingItem.extraMediaCount && editingItem.extraMediaCount > 0) {
+      let cancelled = false;
+      setIsLoadingExtraMedia(true);
+      void fetchFullPecaMedia(editingItem)
+        .then((fullMedia) => {
+          if (!cancelled) {
+            setMedia(fullMedia);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setErrorMsg('Não foi possível carregar todas as fotos e vídeos extras desta peça. Feche e abra novamente antes de salvar.');
+          }
+        })
+        .finally(() => {
+          if (!cancelled) {
+            setIsLoadingExtraMedia(false);
+          }
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
+    return undefined;
   }, [isOpen, editingItem, defaultCategory, defaultBadgeText]);
 
   const partsTotalPrice = useMemo(() => sumPartsPrice(parts), [parts]);
@@ -139,24 +168,10 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
     }
   }, [isSetMode, autoSyncSetPrice, partsTotalPrice]);
 
-  const estimatedCapacityPct = useMemo(() => {
-    if (media.length === 0) return 0;
-    const payloadStr = JSON.stringify({
-      title,
-      size,
-      price,
-      category,
-      desc,
-      badgeText,
-      sku,
-      brand,
-      buyCost,
-      media,
-      parts,
-    });
-    const bytes = new Blob([payloadStr]).size;
-    return Math.min(100, Math.round((bytes / 780000) * 100));
-  }, [title, size, price, category, desc, badgeText, sku, brand, buyCost, media, parts]);
+  const inlineVideoCount = useMemo(
+    () => media.filter((m) => m.type === 'video' && m.src.startsWith('data:video/')).length,
+    [media],
+  );
 
   if (!isOpen) return null;
 
@@ -251,15 +266,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
       return;
     }
 
-    const hasInlineVideo = media.some((m) => m.type === 'video' && m.src.startsWith('data:video/'));
-    const projectedCount = Math.min(SCHEMA_LIMITS.MEDIA_MAX_ITEMS, media.length + files.length);
-    const photoTargetChars = hasInlineVideo
-      ? 32000
-      : projectedCount >= 11
-        ? 36000
-        : projectedCount >= 6
-          ? 48000
-          : 68000;
+    const photoTargetChars = 98000;
     const partLabel = (part.name.trim() || 'Peça do conjunto').slice(0, SCHEMA_LIMITS.MEDIA_LABEL_MAX);
 
     setErrorMsg(null);
@@ -272,7 +279,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
       for (let i = 0; i < selected.length; i++) {
         setPhotoProgress({ current: i + 1, total: selected.length });
         try {
-          const dataUrl = await compressImageToDataUrl(selected[i], 820, 0.72, photoTargetChars);
+          const dataUrl = await compressImageToDataUrl(selected[i], 960, 0.78, photoTargetChars);
           compressed.push({
             type: 'image',
             src: dataUrl,
@@ -334,15 +341,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
       return;
     }
 
-    const hasInlineVideo = media.some((m) => m.type === 'video' && m.src.startsWith('data:video/'));
-    const projectedCount = Math.min(SCHEMA_LIMITS.MEDIA_MAX_ITEMS, media.length + files.length);
-    const photoTargetChars = hasInlineVideo
-      ? 32000
-      : projectedCount >= 11
-        ? 36000
-        : projectedCount >= 6
-          ? 48000
-          : 68000;
+    const photoTargetChars = 98000;
 
     setErrorMsg(null);
     setIsProcessingMedia(true);
@@ -354,7 +353,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
       for (let i = 0; i < selected.length; i++) {
         setPhotoProgress({ current: i + 1, total: selected.length });
         try {
-          const dataUrl = await compressImageToDataUrl(selected[i], 820, 0.72, photoTargetChars);
+          const dataUrl = await compressImageToDataUrl(selected[i], 960, 0.78, photoTargetChars);
           compressed.push({ type: 'image', src: dataUrl });
         } catch {
           failedCount += 1;
@@ -392,10 +391,13 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
       return;
     }
 
-    if (media.some((m) => m.type === 'video' && m.src.startsWith('data:video/'))) {
+    const currentInlineVideos = media.filter(
+      (m) => m.type === 'video' && m.src.startsWith('data:video/'),
+    ).length;
+    if (currentInlineVideos >= SCHEMA_LIMITS.MEDIA_MAX_INLINE_VIDEOS) {
       inputEl.value = '';
       setErrorMsg(
-        'Esta peça já tem 1 vídeo direto do celular. Para adicionar mais vídeos, cole o link do Reels, YouTube ou Google Drive abaixo.',
+        `Limite de ${SCHEMA_LIMITS.MEDIA_MAX_INLINE_VIDEOS} vídeos diretos do celular por peça atingido. Para colocar mais vídeos, cole o link do Reels, YouTube ou Google Drive abaixo.`,
       );
       return;
     }
@@ -406,17 +408,15 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
     setIsProcessingMedia(true);
     try {
       const result = await compressVideoToDataUrl(file, (pct) => setVideoProgress(pct));
-      const shrunkExisting = await Promise.all(
-        media.map(async (m) =>
-          m.type === 'image' && m.src.startsWith('data:image/')
-            ? { ...m, src: await shrinkImageDataUrl(m.src, 680, 34000) }
-            : m,
+      setMedia((prev) =>
+        [...prev, { type: 'video' as const, src: result.dataUrl }].slice(
+          0,
+          SCHEMA_LIMITS.MEDIA_MAX_ITEMS,
         ),
       );
-      setMedia([...shrunkExisting, { type: 'video', src: result.dataUrl }]);
       if (result.trimmed) {
         setVideoNote(
-          `Vídeo otimizado (${Math.round(result.usedDurationSec)}s iniciais) pronto para a vitrine!`,
+          `Vídeo otimizado (${Math.round(result.usedDurationSec)}s iniciais) e anexado sem reduzir suas fotos!`,
         );
       } else {
         setVideoNote('Vídeo otimizado e anexado com sucesso!');
@@ -531,7 +531,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
       'R$ 10,00'
     ).slice(0, SCHEMA_LIMITS.PRICE_MAX);
 
-    let finalMedia = useSetMode
+    const finalMedia = useSetMode
       ? workingMedia.map((m) => {
           if (!m.partId) return { type: m.type, src: m.src };
           const mappedId = partIdRemap.get(m.partId) || m.partId;
@@ -551,77 +551,6 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
     const safeBuyCost = buyCost.trim().slice(0, SCHEMA_LIMITS.BUY_COST_MAX);
     const nextSold =
       finalParts.length > 0 ? finalParts.every((p) => p.sold) : editingItem ? editingItem.sold : false;
-
-    const measureBytes = (mediaList: MediaItem[]) =>
-      new Blob([
-        JSON.stringify({
-          title: cleanTitle,
-          size: cleanSize,
-          price: cleanPrice,
-          category,
-          desc: cleanDesc,
-          badgeText: cleanBadge,
-          sku: safeSku,
-          brand: safeBrand,
-          buyCost: safeBuyCost,
-          sold: nextSold,
-          media: mediaList,
-          parts: finalParts,
-        }),
-      ]).size;
-
-    const MAX_SAFE_DOC_BYTES = 780000;
-    let payloadSizeBytes = measureBytes(finalMedia);
-    if (payloadSizeBytes > MAX_SAFE_DOC_BYTES) {
-      const inlineImages = finalMedia.filter(
-        (m) => m.type === 'image' && m.src.startsWith('data:image/'),
-      );
-      const nonImages = finalMedia.filter(
-        (m) => !(m.type === 'image' && m.src.startsWith('data:image/')),
-      );
-      const nonImageBytes = measureBytes(nonImages);
-      const perImageTarget = Math.max(
-        18000,
-        Math.floor((MAX_SAFE_DOC_BYTES - 35000 - nonImageBytes) / Math.max(1, inlineImages.length)),
-      );
-      finalMedia = await Promise.all(
-        finalMedia.map(async (m) =>
-          m.type === 'image' && m.src.startsWith('data:image/')
-            ? { ...m, src: await shrinkImageDataUrl(m.src, 640, perImageTarget) }
-            : m,
-        ),
-      );
-      payloadSizeBytes = measureBytes(finalMedia);
-    }
-
-    if (payloadSizeBytes > MAX_SAFE_DOC_BYTES) {
-      const inlineImages = finalMedia.filter(
-        (m) => m.type === 'image' && m.src.startsWith('data:image/'),
-      );
-      const nonImages = finalMedia.filter(
-        (m) => !(m.type === 'image' && m.src.startsWith('data:image/')),
-      );
-      const nonImageBytes = measureBytes(nonImages);
-      const tightTarget = Math.max(
-        12000,
-        Math.floor((MAX_SAFE_DOC_BYTES - 50000 - nonImageBytes) / Math.max(1, inlineImages.length)),
-      );
-      finalMedia = await Promise.all(
-        finalMedia.map(async (m) =>
-          m.type === 'image' && m.src.startsWith('data:image/')
-            ? { ...m, src: await shrinkImageDataUrl(m.src, 480, tightTarget) }
-            : m,
-        ),
-      );
-      payloadSizeBytes = measureBytes(finalMedia);
-    }
-
-    if (payloadSizeBytes > 860000) {
-      setErrorMsg(
-        'As fotos e o vídeo juntos ultrapassaram o limite de tamanho deste anúncio. Remova 1 foto ou troque o vídeo por um link e tente novamente.',
-      );
-      return;
-    }
 
     setErrorMsg(null);
     setShowConvertToSingleHint(false);
@@ -1119,13 +1048,17 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
             </div>
           </div>
 
-          {/* Media Upload Area (up to 15 photos/videos) */}
+          {/* Media Upload Area (up to 25 photos & videos stored separately) */}
           <div className="space-y-3 pt-1">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-semibold text-[#293527]">
-                Fotos e Vídeo ({media.length}/{SCHEMA_LIMITS.MEDIA_MAX_ITEMS}) *
+                Fotos e Vídeos ({media.length}/{SCHEMA_LIMITS.MEDIA_MAX_ITEMS}) *
               </span>
-              {isProcessingMedia ? (
+              {isLoadingExtraMedia ? (
+                <span className="text-xs text-[#3B4A38] font-semibold">
+                  Carregando fotos e vídeos extras...
+                </span>
+              ) : isProcessingMedia ? (
                 <span className="text-xs text-[#3B4A38] font-semibold">
                   {videoProgress !== null
                     ? `Otimizando vídeo... ${videoProgress}%`
@@ -1134,12 +1067,10 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
                       : 'Otimizando fotos...'}
                 </span>
               ) : media.length > 0 ? (
-                <span
-                  className={`text-[11px] font-semibold tabular-nums ${
-                    estimatedCapacityPct >= 90 ? 'text-[#991B1B]' : 'text-[#666B62]'
-                  }`}
-                >
-                  Espaço usado: {estimatedCapacityPct}%
+                <span className="text-[11px] font-semibold text-[#3B4A38] tabular-nums">
+                  {inlineVideoCount > 0
+                    ? `${inlineVideoCount}/${SCHEMA_LIMITS.MEDIA_MAX_INLINE_VIDEOS} vídeos do celular · Alta qualidade`
+                    : 'Cada foto/vídeo salvo separado'}
                 </span>
               ) : null}
             </div>
@@ -1159,14 +1090,14 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
                 <span>
                   {photoProgress
                     ? `Carregando ${photoProgress.current}/${photoProgress.total}...`
-                    : 'Selecionar até 15 Fotos'}
+                    : `Selecionar até ${SCHEMA_LIMITS.MEDIA_MAX_ITEMS} Fotos`}
                 </span>
                 <input
                   type="file"
                   accept="image/*"
                   multiple
                   onChange={handlePhotoSelect}
-                  disabled={isProcessingMedia}
+                  disabled={isProcessingMedia || isLoadingExtraMedia}
                   className="sr-only"
                 />
               </label>
@@ -1177,13 +1108,13 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
                   <span>Subir Vídeo do Celular</span>
                 </span>
                 <span className="text-[10px] font-normal text-[#666B62]">
-                  Clipe automático (até 15s)
+                  Até {SCHEMA_LIMITS.MEDIA_MAX_INLINE_VIDEOS} vídeos (até 20s cada)
                 </span>
                 <input
                   type="file"
                   accept="video/*"
                   onChange={handleVideoFileSelect}
-                  disabled={isProcessingMedia}
+                  disabled={isProcessingMedia || isLoadingExtraMedia}
                   className="sr-only"
                 />
               </label>
@@ -1214,7 +1145,7 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
             </div>
 
             <p className="text-[11px] text-[#666B62] leading-relaxed">
-              Vídeos do celular são compactados (até 15s sem áudio). Para vídeo ainda maior com som e zero peso na loja, poste no Instagram Reels, YouTube ou Google Drive e cole o link acima.
+              Agora cada foto e vídeo extra é salvo separado, permitindo até 25 mídias sem reduzir a qualidade das fotos e até 3 vídeos do celular (até 20s cada). Para vídeos longos com som, cole o link do Reels, YouTube ou Google Drive acima.
             </p>
 
             {videoNote && (
@@ -1344,14 +1275,16 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
           <button
             type="submit"
             form="peca-form"
-            disabled={isSaving || isProcessingMedia}
+            disabled={isSaving || isProcessingMedia || isLoadingExtraMedia}
             className="flex-1 px-4 py-2.5 rounded-xl bg-[#3B4A38] text-white text-sm font-semibold hover:bg-[#293527] transition-colors disabled:opacity-60 cursor-pointer"
           >
             {isSaving
-              ? 'Publicando na vitrine...'
-              : editingItem
-                ? 'Salvar Alterações'
-                : 'Publicar Agora'}
+              ? saveProgressText || 'Publicando na vitrine...'
+              : isLoadingExtraMedia
+                ? 'Carregando fotos...'
+                : editingItem
+                  ? 'Salvar Alterações'
+                  : 'Publicar Agora'}
           </button>
         </div>
       </div>

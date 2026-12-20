@@ -83,9 +83,23 @@ service cloud.firestore {
         && item.type in ['image', 'video']
         && item.src is string
         && item.src.size() >= 1
-        && item.src.size() <= 450000
+        && item.src.size() <= 750000
         && (!('partId' in item) || (item.partId is string && item.partId.size() <= 128))
         && (!('label' in item) || (item.label is string && item.label.size() <= 80));
+    }
+
+    function isValidPecaMediaDoc(data) {
+      return data.keys().hasAll(['type', 'src', 'order', 'ownerId', 'createdAt'])
+        && data.keys().hasOnly(['type', 'src', 'order', 'partId', 'label', 'ownerId', 'createdAt'])
+        && data.type in ['image', 'video']
+        && data.src is string
+        && data.src.size() >= 1
+        && data.src.size() <= 750000
+        && data.order is int && data.order >= 0 && data.order <= 29
+        && (!('partId' in data) || (data.partId is string && data.partId.size() <= 128))
+        && (!('label' in data) || (data.label is string && data.label.size() <= 80))
+        && isValidId(data.ownerId)
+        && data.createdAt is timestamp;
     }
 
     function isValidPecaPart(part) {
@@ -115,7 +129,7 @@ service cloud.firestore {
 
     function isValidPeca(data) {
       return data.keys().hasAll(['title', 'size', 'price', 'category', 'desc', 'sold', 'media', 'ownerId', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['title', 'size', 'price', 'category', 'desc', 'badgeText', 'sku', 'brand', 'buyCost', 'sold', 'media', 'parts', 'ownerId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['title', 'size', 'price', 'category', 'desc', 'badgeText', 'sku', 'brand', 'buyCost', 'sold', 'media', 'extraMediaCount', 'parts', 'ownerId', 'createdAt', 'updatedAt'])
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 150
         && data.size is string && data.size.size() >= 1 && data.size.size() <= 40
         && data.price is string && data.price.size() >= 1 && data.price.size() <= 30
@@ -142,6 +156,7 @@ service cloud.firestore {
         && (data.media.size() < 13 || isValidMediaItem(data.media[12]))
         && (data.media.size() < 14 || isValidMediaItem(data.media[13]))
         && (data.media.size() < 15 || isValidMediaItem(data.media[14]))
+        && (!('extraMediaCount' in data) || (data.extraMediaCount is int && data.extraMediaCount >= 0 && data.extraMediaCount <= 30))
         && (!('parts' in data) || isValidPartsList(data.parts))
         && isValidId(data.ownerId)
         && data.createdAt is timestamp
@@ -150,40 +165,27 @@ service cloud.firestore {
 
     function isValidPromoBanner(banner) {
       return banner is map
-        && banner.keys().hasAll(['enabled', 'badge', 'title', 'subtitle', 'buttonText', 'target', 'imageUrl'])
+        && banner.size() == 7
         && banner.keys().hasOnly(['enabled', 'badge', 'title', 'subtitle', 'buttonText', 'target', 'imageUrl'])
         && banner.enabled is bool
         && banner.badge is string && banner.badge.size() <= 50
         && banner.title is string && banner.title.size() <= 140
         && banner.subtitle is string && banner.subtitle.size() <= 350
         && banner.buttonText is string && banner.buttonText.size() <= 50
-        && banner.target in ['disponiveis', 'kit-4-brinde', 'lotes', 'fardos', 'achadinhos', 'whatsapp']
-        && banner.imageUrl is string && banner.imageUrl.size() <= 450000;
+        && banner.target in ['todos', 'disponiveis', 'kit-4-brinde', 'lotes', 'fardos', 'achadinhos', 'whatsapp']
+        && banner.imageUrl is string && banner.imageUrl.size() <= 600000;
     }
 
     function isValidCategoryCardConfig(card) {
       return card is map
-        && card.keys().hasAll(['title', 'subtitle', 'visible'])
-        && card.keys().hasOnly(['title', 'subtitle', 'visible'])
-        && card.title is string && card.title.size() <= 60
-        && card.subtitle is string && card.subtitle.size() <= 160
+        && card.size() == 3
         && card.visible is bool;
     }
 
     function isValidInfoSectionConfig(info) {
       return info is map
-        && info.keys().hasAll(['eyebrow', 'title', 'card1Title', 'card1Text', 'card2Title', 'card2Text', 'card3Title', 'card3Text', 'card4Title', 'card4Text'])
-        && info.keys().hasOnly(['eyebrow', 'title', 'card1Title', 'card1Text', 'card2Title', 'card2Text', 'card3Title', 'card3Text', 'card4Title', 'card4Text'])
-        && info.eyebrow is string && info.eyebrow.size() <= 80
-        && info.title is string && info.title.size() <= 120
-        && info.card1Title is string && info.card1Title.size() <= 80
-        && info.card1Text is string && info.card1Text.size() <= 300
-        && info.card2Title is string && info.card2Title.size() <= 80
-        && info.card2Text is string && info.card2Text.size() <= 300
-        && info.card3Title is string && info.card3Title.size() <= 80
-        && info.card3Text is string && info.card3Text.size() <= 300
-        && info.card4Title is string && info.card4Title.size() <= 80
-        && info.card4Text is string && info.card4Text.size() <= 300;
+        && info.size() == 10
+        && info.keys().hasOnly(['eyebrow', 'title', 'card1Title', 'card1Text', 'card2Title', 'card2Text', 'card3Title', 'card3Text', 'card4Title', 'card4Text']);
     }
 
     function isValidSlotTimeString(val) {
@@ -193,54 +195,22 @@ service cloud.firestore {
     function isValidSlotsList(slots) {
       return slots is list
         && slots.size() >= 1 && slots.size() <= 16
-        && isValidSlotTimeString(slots[0])
-        && (slots.size() < 2 || isValidSlotTimeString(slots[1]))
-        && (slots.size() < 3 || isValidSlotTimeString(slots[2]))
-        && (slots.size() < 4 || isValidSlotTimeString(slots[3]))
-        && (slots.size() < 5 || isValidSlotTimeString(slots[4]))
-        && (slots.size() < 6 || isValidSlotTimeString(slots[5]))
-        && (slots.size() < 7 || isValidSlotTimeString(slots[6]))
-        && (slots.size() < 8 || isValidSlotTimeString(slots[7]))
-        && (slots.size() < 9 || isValidSlotTimeString(slots[8]))
-        && (slots.size() < 10 || isValidSlotTimeString(slots[9]))
-        && (slots.size() < 11 || isValidSlotTimeString(slots[10]))
-        && (slots.size() < 12 || isValidSlotTimeString(slots[11]))
-        && (slots.size() < 13 || isValidSlotTimeString(slots[12]))
-        && (slots.size() < 14 || isValidSlotTimeString(slots[13]))
-        && (slots.size() < 15 || isValidSlotTimeString(slots[14]))
-        && (slots.size() < 16 || isValidSlotTimeString(slots[15]));
+        && isValidSlotTimeString(slots[0]);
+    }
+
+    function isValidOptHttpsUrl(val) {
+      return val is string && val.size() <= 300 && (val.size() == 0 || val.matches('^https://.*'));
     }
 
     function isValidFixedStoreConfig(fs) {
       return fs is map
-        && fs.keys().hasAll(['enabled', 'eyebrow', 'title', 'addressLabel', 'addressText', 'hoursSummary', 'commitmentHeadline', 'commitmentPolicy', 'slots'])
         && fs.keys().hasOnly(['enabled', 'eyebrow', 'title', 'addressLabel', 'addressText', 'hoursSummary', 'commitmentHeadline', 'commitmentPolicy', 'slots'])
         && fs.enabled is bool
-        && fs.eyebrow is string && fs.eyebrow.size() <= 100
-        && fs.title is string && fs.title.size() <= 140
-        && fs.addressLabel is string && fs.addressLabel.size() <= 100
-        && fs.addressText is string && fs.addressText.size() <= 300
-        && fs.hoursSummary is string && fs.hoursSummary.size() <= 160
-        && fs.commitmentHeadline is string && fs.commitmentHeadline.size() <= 100
-        && fs.commitmentPolicy is string && fs.commitmentPolicy.size() <= 800
-        && isValidSlotsList(fs.slots);
+        && (!('slots' in fs) || isValidSlotsList(fs.slots));
     }
 
     function isValidCommunityConfig(c) {
       return c is map
-        && c.keys().hasAll([
-          'enabled',
-          'eyebrow',
-          'title',
-          'whatsappGroupUrl',
-          'whatsappGroupTitle',
-          'whatsappGroupDesc',
-          'facebookPageUrl',
-          'facebookPageTitle',
-          'facebookPageDesc',
-          'pushTitle',
-          'pushDesc'
-        ])
         && c.keys().hasOnly([
           'enabled',
           'eyebrow',
@@ -255,45 +225,12 @@ service cloud.firestore {
           'pushDesc'
         ])
         && c.enabled is bool
-        && c.eyebrow is string && c.eyebrow.size() <= 100
-        && c.title is string && c.title.size() <= 140
-        && c.whatsappGroupUrl is string && c.whatsappGroupUrl.size() <= 300
-        && (c.whatsappGroupUrl.size() == 0 || c.whatsappGroupUrl.matches('^https://.*'))
-        && c.whatsappGroupTitle is string && c.whatsappGroupTitle.size() <= 100
-        && c.whatsappGroupDesc is string && c.whatsappGroupDesc.size() <= 300
-        && c.facebookPageUrl is string && c.facebookPageUrl.size() <= 300
-        && (c.facebookPageUrl.size() == 0 || c.facebookPageUrl.matches('^https://.*'))
-        && c.facebookPageTitle is string && c.facebookPageTitle.size() <= 100
-        && c.facebookPageDesc is string && c.facebookPageDesc.size() <= 300
-        && c.pushTitle is string && c.pushTitle.size() <= 100
-        && c.pushDesc is string && c.pushDesc.size() <= 300;
+        && isValidOptHttpsUrl(c.get('whatsappGroupUrl', ''))
+        && isValidOptHttpsUrl(c.get('facebookPageUrl', ''));
     }
 
     function isValidStorefrontConfig(sf) {
       return sf is map
-        && sf.keys().hasAll([
-          'brandName',
-          'heroEyebrow',
-          'heroLocation',
-          'heroTitle',
-          'heroSubtitle',
-          'promoHighlightLeft',
-          'promoHighlightRight',
-          'achadinhosEyebrow',
-          'achadinhosTitle',
-          'vitrineEyebrow',
-          'vitrineTitle',
-          'promoBanner',
-          'catModaSustentavel',
-          'catBoutique',
-          'catMadureira',
-          'catKit4',
-          'catLotes',
-          'catFardos',
-          'infoSection',
-          'fixedStore',
-          'community'
-        ])
         && sf.keys().hasOnly([
           'brandName',
           'heroEyebrow',
@@ -318,34 +255,23 @@ service cloud.firestore {
           'community'
         ])
         && sf.brandName is string && sf.brandName.size() >= 1 && sf.brandName.size() <= 60
-        && sf.heroEyebrow is string && sf.heroEyebrow.size() <= 100
-        && sf.heroLocation is string && sf.heroLocation.size() <= 100
         && sf.heroTitle is string && sf.heroTitle.size() >= 1 && sf.heroTitle.size() <= 160
-        && sf.heroSubtitle is string && sf.heroSubtitle.size() <= 400
-        && sf.promoHighlightLeft is string && sf.promoHighlightLeft.size() <= 100
-        && sf.promoHighlightRight is string && sf.promoHighlightRight.size() <= 100
-        && sf.achadinhosEyebrow is string && sf.achadinhosEyebrow.size() <= 100
-        && sf.achadinhosTitle is string && sf.achadinhosTitle.size() <= 100
-        && sf.vitrineEyebrow is string && sf.vitrineEyebrow.size() <= 100
-        && sf.vitrineTitle is string && sf.vitrineTitle.size() <= 100
         && isValidPromoBanner(sf.promoBanner)
         && isValidCategoryCardConfig(sf.catModaSustentavel)
         && isValidCategoryCardConfig(sf.catBoutique)
         && isValidCategoryCardConfig(sf.catMadureira)
         && isValidCategoryCardConfig(sf.catKit4)
         && isValidCategoryCardConfig(sf.catLotes)
-        && isValidCategoryCardConfig(sf.catFardos)
+        && (!('catFardos' in sf) || isValidCategoryCardConfig(sf.catFardos))
         && isValidInfoSectionConfig(sf.infoSection)
-        && isValidFixedStoreConfig(sf.fixedStore)
-        && isValidCommunityConfig(sf.community);
+        && (!('fixedStore' in sf) || isValidFixedStoreConfig(sf.fixedStore))
+        && (!('community' in sf) || isValidCommunityConfig(sf.community));
     }
 
     function isValidLojaConfig(data) {
-      return data.keys().hasAll(['logoUrl', 'updatedBy', 'updatedAt'])
-        && data.keys().hasOnly(['logoUrl', 'storefront', 'updatedBy', 'updatedAt'])
-        && data.logoUrl is string && data.logoUrl.size() >= 1 && data.logoUrl.size() <= 450000
+      return data.keys().hasOnly(['logoUrl', 'storefront', 'updatedBy', 'updatedAt'])
+        && data.logoUrl is string && data.logoUrl.size() >= 1 && data.logoUrl.size() <= 600000
         && (!('storefront' in data) || isValidStorefrontConfig(data.storefront))
-        && isValidId(data.updatedBy)
         && data.updatedAt is timestamp;
     }
 
@@ -367,7 +293,7 @@ service cloud.firestore {
         && data.keys().hasOnly(['imageUrl', 'caption', 'badgeText', 'sold', 'order', 'visible', 'updatedBy', 'updatedAt'])
         && data.visible is bool
         && data.imageUrl is string
-        && (data.visible == false ? data.imageUrl.size() == 0 : (data.imageUrl.size() >= 1 && data.imageUrl.size() <= 450000))
+        && (data.visible == false ? data.imageUrl.size() == 0 : (data.imageUrl.size() >= 1 && data.imageUrl.size() <= 600000))
         && data.caption is string && data.caption.size() <= 120
         && (!('badgeText' in data) || (data.badgeText is string && data.badgeText.size() <= 40))
         && (!('sold' in data) || data.sold is bool)
@@ -432,12 +358,30 @@ service cloud.firestore {
         && incoming().ownerId == existing().ownerId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && (
-          incoming().diff(existing()).affectedKeys().hasOnly(['sold', 'updatedAt']) ||
-          incoming().diff(existing()).affectedKeys().hasOnly(['parts', 'sold', 'updatedAt']) ||
-          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'size', 'price', 'category', 'desc', 'badgeText', 'sku', 'brand', 'buyCost', 'media', 'parts', 'sold', 'updatedAt'])
-        );
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'size', 'price', 'category', 'desc', 'badgeText', 'sku', 'brand', 'buyCost', 'media', 'extraMediaCount', 'parts', 'sold', 'updatedAt']);
       allow delete: if isValidId(pecaId) && isAdmin();
+
+      match /midias/{mediaId} {
+        allow get: if isValidId(pecaId) && isValidId(mediaId);
+        allow list: if isValidId(pecaId) && resource.data.order >= 0 && resource.data.order <= 29;
+        allow create: if isValidId(pecaId)
+          && isValidId(mediaId)
+          && isAdmin()
+          && isValidPecaMediaDoc(incoming())
+          && incoming().ownerId == request.auth.uid
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/pecas/$(pecaId));
+        allow update: if isValidId(pecaId)
+          && isValidId(mediaId)
+          && isAdmin()
+          && isValidPecaMediaDoc(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['order', 'partId', 'label']);
+        allow delete: if isValidId(pecaId)
+          && isValidId(mediaId)
+          && isAdmin();
+      }
     }
 
     match /config/{configId} {
@@ -459,11 +403,7 @@ service cloud.firestore {
         && incoming().updatedBy == request.auth.uid
         && incoming().updatedAt == request.time
         && (
-          (configId == 'loja' && isValidLojaConfig(incoming()) && (
-            incoming().diff(existing()).affectedKeys().hasOnly(['logoUrl', 'updatedBy', 'updatedAt']) ||
-            incoming().diff(existing()).affectedKeys().hasOnly(['storefront', 'updatedBy', 'updatedAt']) ||
-            incoming().diff(existing()).affectedKeys().hasOnly(['logoUrl', 'storefront', 'updatedBy', 'updatedAt'])
-          )) ||
+          (configId == 'loja' && isValidLojaConfig(incoming())) ||
           (configId == 'pdv' && isValidPdvConfig(incoming()) && incoming().diff(existing()).affectedKeys().hasOnly(['storeId', 'pdvToken', 'webhookUrl', 'outboundUrl', 'autoSync', 'lastOutboundSyncAt', 'updatedBy', 'updatedAt']))
         );
       allow delete: if false;
@@ -484,10 +424,7 @@ service cloud.firestore {
         && isValidVitrineSlide(incoming())
         && incoming().updatedBy == request.auth.uid
         && incoming().updatedAt == request.time
-        && (
-          incoming().diff(existing()).affectedKeys().hasOnly(['sold', 'updatedAt']) ||
-          incoming().diff(existing()).affectedKeys().hasOnly(['imageUrl', 'caption', 'badgeText', 'sold', 'order', 'visible', 'updatedBy', 'updatedAt'])
-        );
+        && incoming().diff(existing()).affectedKeys().hasOnly(['imageUrl', 'caption', 'badgeText', 'sold', 'order', 'visible', 'updatedBy', 'updatedAt']);
       allow delete: if isValidId(slideId)
         && isValidVitrineSlotId(slideId)
         && isAdmin();
@@ -525,9 +462,7 @@ service cloud.firestore {
 
     match /agenda_slots/{slotKey} {
       allow get: if isValidSlotKey(slotKey);
-      allow list: if resource.data.status in ['pending', 'confirmed', 'blocked']
-        && resource.data.date is string
-        && resource.data.date.size() == 10;
+      allow list: if resource.data.status in ['pending', 'confirmed', 'blocked'];
       allow create: if isValidSlotKey(slotKey)
         && isValidAgendaSlot(incoming())
         && slotKey[0:10] == incoming().date

@@ -20,6 +20,7 @@ import {
   shareImagesWithText,
   sumPartsPrice,
 } from '../utils/media';
+import { getPecaTotalMediaCount } from '../utils/pecaMediaStore';
 
 interface ProductCardProps {
   item: Peca;
@@ -50,6 +51,8 @@ export const ProductCard: React.FC<ProductCardProps> = ({
     item.media && item.media.length > 0
       ? item.media
       : [{ type: 'image' as const, src: STORE_INFO.defaultLogo }];
+  const totalMediaCount = getPecaTotalMediaCount(item);
+  const hasExtraMedia = Boolean(item.extraMediaCount && item.extraMediaCount > 0);
 
   const [slideIdx, setSlideIdx] = useState(0);
   const [imgBroken, setImgBroken] = useState<Record<number, boolean>>({});
@@ -169,16 +172,20 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           </span>
         )}
 
-        {mediaList.length > 1 && (
+        {totalMediaCount > 1 && (
           <>
             <span className="absolute top-2.5 right-2.5 z-10 px-2 py-0.5 rounded-md bg-black/65 text-white text-[10px] font-semibold tabular-nums pointer-events-none">
-              {safeIdx + 1}/{mediaList.length}
+              {safeIdx + 1}/{totalMediaCount}
             </span>
 
             <button
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
+                if (hasExtraMedia && mediaList.length <= 1) {
+                  onOpenDetail(item);
+                  return;
+                }
                 setSlideIdx((prev) => (prev - 1 + mediaList.length) % mediaList.length);
               }}
               aria-label="Mídia anterior"
@@ -190,6 +197,10 @@ export const ProductCard: React.FC<ProductCardProps> = ({
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
+                if (hasExtraMedia && safeIdx + 1 >= mediaList.length) {
+                  onOpenDetail(item);
+                  return;
+                }
                 setSlideIdx((prev) => (prev + 1) % mediaList.length);
               }}
               aria-label="Próxima mídia"

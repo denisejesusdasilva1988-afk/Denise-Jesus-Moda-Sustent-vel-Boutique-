@@ -15,7 +15,7 @@
 5. **Shadow / Ghost Field Injection**: Admin sends `pecas` payload with extra field `isFeaturedHack: true` -> `PERMISSION_DENIED`.
 6. **Invalid Category Enum**: Admin sends `pecas` with `category: "eletronicos"` -> `PERMISSION_DENIED`.
 7. **Empty Media Array**: Admin sends `pecas` with `media: []` -> `PERMISSION_DENIED`.
-8. **Oversized Media Array (> 6 items)**: Admin sends `pecas` with 7 media items -> `PERMISSION_DENIED`.
+8. **Oversized Media Array (> 15 items)**: Admin sends `pecas` with 16 media items -> `PERMISSION_DENIED`.
 9. **Client-Spoofed Timestamp**: Admin sends `createdAt: new Date(2020, 0, 1)` instead of `serverTimestamp()` -> `PERMISSION_DENIED`.
 10. **Immutable Field Tampering on Update**: Admin attempts to modify `createdAt` or `ownerId` during `updateDoc` -> `PERMISSION_DENIED`.
 11. **ID Poisoning**: Attacker attempts `setDoc(doc(db, 'pecas', 'bad$id!@#'), ...)` -> `PERMISSION_DENIED`.

@@ -106,6 +106,13 @@ import {
   sendPdvWebhook,
 } from './utils/pdvSync';
 import {
+  clearExtraMediaCache,
+  deleteAllPecaExtraMedia,
+  setExtraMediaCache,
+  splitMediaForStorage,
+  syncPecaExtraMedia,
+} from './utils/pecaMediaStore';
+import {
   getLastSeenComunicadoId,
   getNotificationPermission,
   isPushOptedIn,
@@ -474,6 +481,7 @@ export default function App() {
   const [detailItem, setDetailItem] = useState<Peca | null>(null);
   const [deletingItem, setDeletingItem] = useState<Peca | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [saveMediaProgress, setSaveMediaProgress] = useState<string | null>(null);
   const [isUploadingLogo, setIsUploadingLogo] = useState(false);
 
   const [pendingDeepLinkId, setPendingDeepLinkId] = useState<string | null>(() => {
@@ -1439,12 +1447,18 @@ export default function App() {
       .filter((m) => typeof m.src === 'string' && m.src.trim().length > 0)
       .slice(0, SCHEMA_LIMITS.MEDIA_MAX_ITEMS)
       .map((m) => {
-        const cleanItem: MediaItem = { type: m.type, src: m.src.trim() };
+        const cleanItem: MediaItem = {
+          type: m.type === 'video' ? 'video' : 'image',
+          src: m.src.trim(),
+        };
         if (m.partId && /^[a-zA-Z0-9_-]{1,128}$/.test(m.partId.trim())) {
           cleanItem.partId = m.partId.trim();
         }
         if (m.label && m.label.trim().length > 0) {
-          cleanItem.label = sliceUtf8Bytes(m.label.trim(), SCHEMA_LIMITS.MEDIA_LABEL_MAX);
+          const safeLabel = sliceUtf8Bytes(m.label.trim(), SCHEMA_LIMITS.MEDIA_LABEL_MAX);
+          if (safeLabel.length > 0) {
+            cleanItem.label = safeLabel;
+          }
         }
         return cleanItem;
       });
@@ -1467,12 +1481,32 @@ export default function App() {
         sold: Boolean(p.sold),
       }));
 
-    const maxMediaLen = sanitizedMedia.reduce((max, m) => Math.max(max, m.src.length), 0);
-    if (maxMediaLen > SCHEMA_LIMITS.MEDIA_SRC_MAX_CHARS) {
+    const { inlineMedia, extraMedia } = await splitMediaForStorage(sanitizedMedia);
+    if (inlineMedia.length === 0) {
+      throw new Error('Adicione pelo menos 1 foto ou vídeo válido para publicar.');
+    }
+
+    if (extraMedia.length > SCHEMA_LIMITS.MEDIA_SUBCOLLECTION_MAX + 1) {
+      throw new Error(
+        `Limite de ${SCHEMA_LIMITS.MEDIA_MAX_ITEMS} fotos e vídeos por peça excedido.`,
+      );
+    }
+
+    const allSavedMedia = [...inlineMedia, ...extraMedia];
+    const measureStringBytes = (val: string) =>
+      typeof TextEncoder !== 'undefined' ? new TextEncoder().encode(val).length : val.length;
+    const inlineMaxBytes = inlineMedia.reduce((max, m) => Math.max(max, measureStringBytes(m.src)), 0);
+    const extraMaxBytes = extraMedia.reduce((max, m) => Math.max(max, measureStringBytes(m.src)), 0);
+    const finalMaxMediaLen = Math.max(inlineMaxBytes, extraMaxBytes);
+    if (finalMaxMediaLen > SCHEMA_LIMITS.MEDIA_SRC_MAX_CHARS) {
       throw new Error(
         'Uma das fotos ou o vídeo ultrapassou o limite individual. Tente escolher uma foto menor ou um link de vídeo.',
       );
     }
+
+    const safeSold = Boolean(payload.sold);
+    const prevExtraCount = editingItem?.extraMediaCount ?? 0;
+    const useExtraField = extraMedia.length > 0 || prevExtraCount > 0;
 
     const approxKB = Math.round(
       new Blob([
@@ -1480,20 +1514,52 @@ export default function App() {
           title: safeTitle,
           size: safeSize,
           price: safePrice,
+          category: safeCategory,
           desc: safeDesc,
           badgeText: safeBadge,
           sku: safeSku,
           brand: safeBrand,
           buyCost: safeBuyCost,
-          media: sanitizedMedia,
+          media: inlineMedia,
+          ...(useExtraField ? { extraMediaCount: extraMedia.length } : {}),
           parts: sanitizedParts,
         }),
       ]).size / 1024,
     );
 
+    let activeOp: OperationType = editingItem ? OperationType.UPDATE : OperationType.CREATE;
+    let activePath = editingItem ? `pecas/${editingItem.id}` : 'pecas';
+
+    const mapMediaOp = (op: 'create' | 'update' | 'delete', path: string) => {
+      activeOp =
+        op === 'create'
+          ? OperationType.CREATE
+          : op === 'update'
+            ? OperationType.UPDATE
+            : OperationType.DELETE;
+      activePath = path;
+    };
+
     const runWrite = async () => {
+      const currentUser = auth.currentUser || activeUser;
+      const currentUid = currentUser.uid;
       const nowTs = Timestamp.now();
+
       if (editingItem) {
+        let syncedExtraCount = Math.trunc(extraMedia.length);
+        if (useExtraField) {
+          syncedExtraCount = await syncPecaExtraMedia(
+            editingItem.id,
+            currentUid,
+            extraMedia,
+            undefined,
+            (cur, tot) => setSaveMediaProgress(`Salvando mídia ${cur} de ${tot}...`),
+            mapMediaOp,
+          );
+        }
+
+        activeOp = OperationType.UPDATE;
+        activePath = `pecas/${editingItem.id}`;
         const docRef = doc(db, 'pecas', editingItem.id);
         await updateDoc(docRef, {
           title: safeTitle,
@@ -1505,11 +1571,19 @@ export default function App() {
           sku: safeSku,
           brand: safeBrand,
           buyCost: safeBuyCost,
-          media: sanitizedMedia,
+          media: inlineMedia,
+          ...(useExtraField ? { extraMediaCount: syncedExtraCount } : {}),
           parts: sanitizedParts,
-          sold: payload.sold,
+          sold: safeSold,
           updatedAt: serverTimestamp(),
         });
+
+        if (syncedExtraCount > 0) {
+          setExtraMediaCache(editingItem.id, extraMedia, nowTs.toMillis());
+        } else {
+          clearExtraMediaCache(editingItem.id);
+        }
+
         const updatedPeca: Peca = {
           ...editingItem,
           title: safeTitle,
@@ -1521,9 +1595,10 @@ export default function App() {
           sku: safeSku,
           brand: safeBrand,
           buyCost: safeBuyCost,
-          media: sanitizedMedia,
+          media: inlineMedia,
+          ...(useExtraField ? { extraMediaCount: syncedExtraCount } : {}),
           parts: sanitizedParts,
-          sold: payload.sold,
+          sold: safeSold,
           updatedAt: nowTs,
         };
         const nextItems = items.map((it) => (it.id === editingItem.id ? updatedPeca : it));
@@ -1531,10 +1606,13 @@ export default function App() {
         void writeCacheEntry('pecas', serializePecas(nextItems));
         showToast('success', `"${safeTitle}" atualizada na vitrine.`);
         void notifyPdvPieceEvent(
-          payload.sold && !editingItem.sold ? 'piece.sold' : 'piece.updated',
+          safeSold && !editingItem.sold ? 'piece.sold' : 'piece.updated',
           updatedPeca,
         );
       } else {
+        const targetExtraCount = Math.trunc(extraMedia.length);
+        activeOp = OperationType.CREATE;
+        activePath = 'pecas';
         const docRef = await addDoc(collection(db, 'pecas'), {
           title: safeTitle,
           size: safeSize,
@@ -1545,13 +1623,40 @@ export default function App() {
           sku: safeSku,
           brand: safeBrand,
           buyCost: safeBuyCost,
-          sold: payload.sold,
-          media: sanitizedMedia,
+          sold: safeSold,
+          media: inlineMedia,
+          ...(targetExtraCount > 0 ? { extraMediaCount: targetExtraCount } : {}),
           parts: sanitizedParts,
-          ownerId: activeUser.uid,
+          ownerId: currentUid,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
+
+        let syncedExtraCount = 0;
+        if (targetExtraCount > 0) {
+          try {
+            syncedExtraCount = await syncPecaExtraMedia(
+              docRef.id,
+              currentUid,
+              extraMedia,
+              [],
+              (cur, tot) => setSaveMediaProgress(`Salvando mídia ${cur} de ${tot}...`),
+              mapMediaOp,
+            );
+          } catch (mediaErr) {
+            try {
+              await deleteAllPecaExtraMedia(docRef.id);
+              await deleteDoc(docRef);
+            } catch {
+              // Best-effort cleanup to avoid orphan piece on failed media upload
+            }
+            throw mediaErr;
+          }
+          setExtraMediaCache(docRef.id, extraMedia, nowTs.toMillis());
+        } else {
+          clearExtraMediaCache(docRef.id);
+        }
+
         const createdPeca: Peca = {
           id: docRef.id,
           title: safeTitle,
@@ -1563,10 +1668,11 @@ export default function App() {
           sku: safeSku,
           brand: safeBrand,
           buyCost: safeBuyCost,
-          sold: payload.sold,
-          media: sanitizedMedia,
+          sold: safeSold,
+          media: inlineMedia,
+          ...(syncedExtraCount > 0 ? { extraMediaCount: syncedExtraCount } : {}),
           parts: sanitizedParts,
-          ownerId: activeUser.uid,
+          ownerId: currentUid,
           createdAt: nowTs,
           updatedAt: nowTs,
         };
@@ -1574,22 +1680,19 @@ export default function App() {
         setItems(nextItems);
         void writeCacheEntry('pecas', serializePecas(nextItems));
         showToast('success', `"${safeTitle}" publicada na vitrine!`);
-        void notifyPdvPieceEvent(payload.sold ? 'piece.sold' : 'piece.created', createdPeca);
+        void notifyPdvPieceEvent(safeSold ? 'piece.sold' : 'piece.created', createdPeca);
       }
     };
 
     const throwWithDiag = (err: unknown): never => {
       try {
-        handleFirestoreError(
-          err,
-          editingItem ? OperationType.UPDATE : OperationType.CREATE,
-          editingItem ? `pecas/${editingItem.id}` : 'pecas',
-        );
+        handleFirestoreError(err, activeOp, activePath);
       } catch (wrapped) {
         const rawMsg = wrapped instanceof Error ? wrapped.message : String(wrapped);
         if (rawMsg.toLowerCase().includes('permission')) {
+          const videoCount = allSavedMedia.filter((m) => m.type === 'video').length;
           throw new Error(
-            `${formatSaveErrorMessage(wrapped)} [verif:${claimVerified} · adminEmail:${claimEmail === STORE_INFO.adminEmail.toLowerCase()} · cat:${safeCategory} · t:${safeTitle.length} · d:${safeDesc.length} · b:${safeBadge.length} · partes:${sanitizedParts.length} · midias:${sanitizedMedia.length} · maxItem:${Math.round(maxMediaLen / 1024)}KB · total:${approxKB}KB]`,
+            `${formatSaveErrorMessage(wrapped)} [step:${activeOp}:${activePath} · verif:${claimVerified} · adminEmail:${claimEmail === STORE_INFO.adminEmail.toLowerCase()} · cat:${safeCategory} · t:${safeTitle.length} · s:${safeSize.length} · p:${safePrice.length} · d:${safeDesc.length} · b:${safeBadge.length} · sku:${safeSku.length} · brand:${safeBrand.length} · cost:${safeBuyCost.length} · partes:${sanitizedParts.length} · inline:${inlineMedia.length} · extras:${extraMedia.length} · vid:${videoCount} · inMax:${Math.round(inlineMaxBytes / 1024)}KB · exMax:${Math.round(extraMaxBytes / 1024)}KB · total:${approxKB}KB]`,
           );
         }
         throw wrapped;
@@ -1602,7 +1705,11 @@ export default function App() {
       const msg = firstErr instanceof Error ? firstErr.message.toLowerCase() : '';
       if (msg.includes('permission') && auth.currentUser) {
         try {
-          await auth.currentUser.getIdToken(true);
+          const refreshed = await auth.currentUser.getIdTokenResult(true);
+          claimVerified = refreshed.claims.email_verified === true;
+          if (typeof refreshed.claims.email === 'string') {
+            claimEmail = refreshed.claims.email.toLowerCase();
+          }
           await runWrite();
           return;
         } catch (retryErr) {
@@ -1610,6 +1717,8 @@ export default function App() {
         }
       }
       throwWithDiag(firstErr);
+    } finally {
+      setSaveMediaProgress(null);
     }
   };
 
@@ -1750,6 +1859,7 @@ export default function App() {
     const targetTitle = deletingItem.title;
     setIsDeleting(true);
     try {
+      await deleteAllPecaExtraMedia(targetId);
       await deleteDoc(doc(db, 'pecas', targetId));
       const nextItems = items.filter((it) => it.id !== targetId);
       setItems(nextItems);
@@ -1778,14 +1888,46 @@ export default function App() {
 
     setIsUploadingLogo(true);
     try {
-      const compressed = await compressImageToDataUrl(file, 560, 0.85, 180000);
+      try {
+        await activeUser.getIdToken(true);
+      } catch {
+        // Proceed if cached token works
+      }
+      const compressed = await compressImageToDataUrl(file, 560, 0.85, 160000);
       const safeStorefront = sanitizeStorefrontForSave(storefront);
-      await setDoc(doc(db, 'config', 'loja'), {
-        logoUrl: compressed,
-        storefront: safeStorefront,
-        updatedBy: activeUser.uid,
-        updatedAt: serverTimestamp(),
-      });
+      if (
+        safeStorefront.promoBanner.imageUrl.startsWith('data:image/') &&
+        safeStorefront.promoBanner.imageUrl.length > 560000
+      ) {
+        safeStorefront.promoBanner.imageUrl = await shrinkImageDataUrl(
+          safeStorefront.promoBanner.imageUrl,
+          960,
+          420000,
+        );
+      }
+      if (safeStorefront.promoBanner.imageUrl.length > 590000) {
+        safeStorefront.promoBanner.imageUrl = '';
+      }
+      const runLogoWrite = () => {
+        const currentUid = (auth.currentUser || activeUser).uid;
+        return setDoc(doc(db, 'config', 'loja'), {
+          logoUrl: compressed,
+          storefront: safeStorefront,
+          updatedBy: currentUid,
+          updatedAt: serverTimestamp(),
+        });
+      };
+      try {
+        await runLogoWrite();
+      } catch (firstErr) {
+        const msg = firstErr instanceof Error ? firstErr.message.toLowerCase() : '';
+        if (msg.includes('permission') && auth.currentUser) {
+          await auth.currentUser.getIdToken(true);
+          await runLogoWrite();
+        } else {
+          throw firstErr;
+        }
+      }
       setLogoUrl(compressed);
       void writeCacheEntry('logo', compressed);
       showToast('success', 'Logomarca atualizada na nuvem para todas as clientes!');
@@ -1806,8 +1948,14 @@ export default function App() {
     if (!activeUser || !isAdmin) {
       throw new Error('Entre como administradora para editar os textos e banners da loja.');
     }
+    let claimVerified = activeUser.emailVerified;
+    let claimEmail = (activeUser.email || '').toLowerCase();
     try {
-      await activeUser.getIdToken(true);
+      const tokenResult = await activeUser.getIdTokenResult(true);
+      claimVerified = tokenResult.claims.email_verified === true;
+      if (typeof tokenResult.claims.email === 'string') {
+        claimEmail = tokenResult.claims.email.toLowerCase();
+      }
     } catch {
       // Proceed offline/cached
     }
@@ -1818,10 +1966,21 @@ export default function App() {
         ? logoUrl
         : STORE_INFO.defaultLogo;
 
+    if (
+      sanitized.promoBanner.imageUrl.startsWith('data:image/') &&
+      sanitized.promoBanner.imageUrl.length > 560000
+    ) {
+      sanitized.promoBanner.imageUrl = await shrinkImageDataUrl(
+        sanitized.promoBanner.imageUrl,
+        960,
+        420000,
+      );
+    }
+
     const totalSize = new Blob([
       JSON.stringify({ logoUrl: safeLogoUrl, storefront: sanitized }),
     ]).size;
-    if (totalSize > 850000 && sanitized.promoBanner.imageUrl.startsWith('data:image/')) {
+    if (totalSize > 760000 && sanitized.promoBanner.imageUrl.startsWith('data:image/')) {
       sanitized.promoBanner.imageUrl = await shrinkImageDataUrl(
         sanitized.promoBanner.imageUrl,
         720,
@@ -1829,13 +1988,38 @@ export default function App() {
       );
     }
 
-    try {
-      await setDoc(doc(db, 'config', 'loja'), {
+    if (sanitized.promoBanner.imageUrl.length > 590000) {
+      throw new Error(
+        'A imagem do banner ficou grande demais. Escolha outra foto para o banner.',
+      );
+    }
+
+    const runStorefrontWrite = () => {
+      const currentUid = (auth.currentUser || activeUser).uid;
+      return setDoc(doc(db, 'config', 'loja'), {
         logoUrl: safeLogoUrl,
         storefront: sanitized,
-        updatedBy: activeUser.uid,
+        updatedBy: currentUid,
         updatedAt: serverTimestamp(),
       });
+    };
+
+    try {
+      try {
+        await runStorefrontWrite();
+      } catch (firstErr) {
+        const msg = firstErr instanceof Error ? firstErr.message.toLowerCase() : '';
+        if (msg.includes('permission') && auth.currentUser) {
+          const refreshed = await auth.currentUser.getIdTokenResult(true);
+          claimVerified = refreshed.claims.email_verified === true;
+          if (typeof refreshed.claims.email === 'string') {
+            claimEmail = refreshed.claims.email.toLowerCase();
+          }
+          await runStorefrontWrite();
+        } else {
+          throw firstErr;
+        }
+      }
       setStorefront(sanitized);
       void writeCacheEntry('storefront', sanitized);
       showToast('success', 'Alterações do site salvas e publicadas!');
@@ -1843,7 +2027,11 @@ export default function App() {
       try {
         handleFirestoreError(err, OperationType.WRITE, 'config/loja');
       } catch (wrappedErr) {
-        throw new Error(formatSaveErrorMessage(wrappedErr));
+        const baseMsg = formatSaveErrorMessage(wrappedErr);
+        const kb = Math.round(totalSize / 1024);
+        throw new Error(
+          `${baseMsg} [verif:${claimVerified} · adminEmail:${claimEmail === STORE_INFO.adminEmail.toLowerCase()} · bannerImg:${Math.round(sanitized.promoBanner.imageUrl.length / 1024)}KB · total:${kb}KB]`,
+        );
       }
     }
   };
@@ -1862,31 +2050,63 @@ export default function App() {
     sold: boolean,
     visible = true,
   ) => {
-    if (!user || !isAdmin) {
+    const activeUser = auth.currentUser || user;
+    if (!activeUser || !isAdmin) {
       throw new Error('Entre como administradora para alterar as imagens da vitrine.');
     }
     try {
-      await setDoc(doc(db, 'vitrine', slotId), {
-        imageUrl: visible ? imageUrl : '',
-        caption: visible ? caption : '',
-        badgeText: visible ? badgeText : '',
+      await activeUser.getIdToken(true);
+    } catch {
+      // Proceed if cached token works
+    }
+
+    let safeImageUrl = visible ? imageUrl : '';
+    if (safeImageUrl.startsWith('data:image/') && safeImageUrl.length > 560000) {
+      safeImageUrl = await shrinkImageDataUrl(safeImageUrl, 960, 420000);
+    }
+    if (safeImageUrl.length > 590000) {
+      throw new Error('A imagem da vitrine ficou grande demais. Escolha outra foto.');
+    }
+    const safeCaption = visible ? sliceUtf8Bytes(caption.trim(), SCHEMA_LIMITS.CAPTION_MAX) : '';
+    const safeBadge = visible ? sliceUtf8Bytes(badgeText.trim(), SCHEMA_LIMITS.BADGE_MAX) : '';
+
+    const runVitrineWrite = () => {
+      const currentUid = (auth.currentUser || activeUser).uid;
+      return setDoc(doc(db, 'vitrine', slotId), {
+        imageUrl: safeImageUrl,
+        caption: safeCaption,
+        badgeText: safeBadge,
         sold: visible ? sold : false,
         order,
         visible,
-        updatedBy: user.uid,
+        updatedBy: currentUid,
         updatedAt: serverTimestamp(),
       });
+    };
+
+    try {
+      try {
+        await runVitrineWrite();
+      } catch (firstErr) {
+        const msg = firstErr instanceof Error ? firstErr.message.toLowerCase() : '';
+        if (msg.includes('permission') && auth.currentUser) {
+          await auth.currentUser.getIdToken(true);
+          await runVitrineWrite();
+        } else {
+          throw firstErr;
+        }
+      }
       const nextSlides: Record<string, VitrineSlide> = {
         ...cloudSlides,
         [slotId]: {
           id: slotId,
-          imageUrl: visible ? imageUrl : '',
-          caption: visible ? caption : '',
-          badgeText: visible ? badgeText : '',
+          imageUrl: safeImageUrl,
+          caption: safeCaption,
+          badgeText: safeBadge,
           sold: visible ? sold : false,
           order,
           visible,
-          updatedBy: user.uid,
+          updatedBy: activeUser.uid,
           updatedAt: Timestamp.now(),
           isDefault: false,
         },
@@ -2913,6 +3133,7 @@ export default function App() {
           setEditingItem(null);
         }}
         onSave={handleSavePeca}
+        saveProgressText={saveMediaProgress}
         onReauthGoogle={handleReauthGoogle}
       />
 

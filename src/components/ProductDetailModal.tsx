@@ -20,6 +20,7 @@ import {
   shareImagesWithText,
   sumPartsPrice,
 } from '../utils/media';
+import { fetchFullPecaMedia, getPecaTotalMediaCount } from '../utils/pecaMediaStore';
 
 interface ProductDetailModalProps {
   item: Peca | null;
@@ -51,11 +52,30 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
   const [selectedPartIds, setSelectedPartIds] = useState<string[]>([]);
   const [isSharingPhoto, setIsSharingPhoto] = useState(false);
   const [imgBroken, setImgBroken] = useState<Record<number, boolean>>({});
+  const [fullMedia, setFullMedia] = useState<Peca['media'] | null>(null);
+  const [isLoadingGallery, setIsLoadingGallery] = useState(false);
 
   useEffect(() => {
     setIdx(0);
     setImgBroken({});
+    setFullMedia(null);
+    setIsLoadingGallery(false);
     if (!item) return;
+
+    let cancelled = false;
+    if (item.extraMediaCount && item.extraMediaCount > 0) {
+      setIsLoadingGallery(true);
+      void fetchFullPecaMedia(item)
+        .then((list) => {
+          if (!cancelled) setFullMedia(list);
+        })
+        .catch(() => {
+          if (!cancelled) setFullMedia(null);
+        })
+        .finally(() => {
+          if (!cancelled) setIsLoadingGallery(false);
+        });
+    }
     const availability = getPecaAvailability(item);
     if (availability.isSet) {
       if (initialSelectedPartIds && initialSelectedPartIds.length > 0) {
@@ -79,16 +99,21 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
       setBuyMode('full');
       setSelectedPartIds([]);
     }
+    return () => {
+      cancelled = true;
+    };
   }, [item, initialSelectedPartIds]);
 
   const availability = useMemo(() => (item ? getPecaAvailability(item) : null), [item]);
 
   if (!item || !availability) return null;
 
-  const mediaList =
+  const baseMediaList =
     item.media && item.media.length > 0
       ? item.media
       : [{ type: 'image' as const, src: STORE_INFO.defaultLogo }];
+  const mediaList = fullMedia && fullMedia.length > 0 ? fullMedia : baseMediaList;
+  const displayTotalCount = Math.max(mediaList.length, getPecaTotalMediaCount(item));
 
   const safeIdx = idx % mediaList.length;
   const current = mediaList[safeIdx];
@@ -201,73 +226,109 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Left Gallery */}
-        <div className="md:col-span-6 bg-[#EAE2D3] relative aspect-[3/4] md:aspect-auto md:min-h-[420px]">
-          {current.type === 'video' ? (
-            <MediaVideo src={current.src} title={item.title} variant="detail" />
-          ) : !imgBroken[safeIdx] ? (
-            <img
-              src={current.src}
-              alt={item.title}
-              referrerPolicy="no-referrer"
-              onError={() => setImgBroken((prev) => ({ ...prev, [safeIdx]: true }))}
-              className="w-full h-full object-cover"
-            />
-          ) : (
-            <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center bg-[#EAE2D3] text-[#3B4A38]">
-              <ShoppingBag className="w-10 h-10 mb-2 opacity-50" aria-hidden="true" />
-              <span className="font-serif text-lg font-semibold">{item.title}</span>
-            </div>
-          )}
+        <div className="md:col-span-6 bg-[#EAE2D3] flex flex-col">
+          <div className="relative aspect-[3/4] md:aspect-auto md:flex-1 md:min-h-[380px]">
+            {current.type === 'video' ? (
+              <MediaVideo src={current.src} title={item.title} variant="detail" />
+            ) : !imgBroken[safeIdx] ? (
+              <img
+                src={current.src}
+                alt={item.title}
+                referrerPolicy="no-referrer"
+                onError={() => setImgBroken((prev) => ({ ...prev, [safeIdx]: true }))}
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center bg-[#EAE2D3] text-[#3B4A38]">
+                <ShoppingBag className="w-10 h-10 mb-2 opacity-50" aria-hidden="true" />
+                <span className="font-serif text-lg font-semibold">{item.title}</span>
+              </div>
+            )}
 
-          {item.badgeText && item.badgeText.trim().length > 0 && (
-            <span className="absolute top-3 left-3 z-10 px-3 py-1 rounded-lg bg-[#293527]/90 text-[#F7E7C4] border border-[#C5A059] text-xs font-bold tracking-wide">
-              {item.badgeText}
-            </span>
-          )}
+            {item.badgeText && item.badgeText.trim().length > 0 && (
+              <span className="absolute top-3 left-3 z-10 px-3 py-1 rounded-lg bg-[#293527]/90 text-[#F7E7C4] border border-[#C5A059] text-xs font-bold tracking-wide">
+                {item.badgeText}
+              </span>
+            )}
 
-          {current.label && current.label.trim().length > 0 && (
-            <span className="absolute bottom-3 left-3 z-10 px-2.5 py-1 rounded-lg bg-black/75 text-white text-xs font-semibold">
-              {current.label}
-            </span>
-          )}
+            {current.label && current.label.trim().length > 0 && (
+              <span className="absolute bottom-3 left-3 z-10 px-2.5 py-1 rounded-lg bg-black/75 text-white text-xs font-semibold">
+                {current.label}
+              </span>
+            )}
+
+            {(mediaList.length > 1 || isLoadingGallery) && (
+              <span className="absolute top-3 right-3 z-10 px-2.5 py-1 rounded-lg bg-black/65 text-white text-xs font-semibold tabular-nums">
+                {isLoadingGallery ? `${safeIdx + 1}/${displayTotalCount}...` : `${safeIdx + 1}/${mediaList.length}`}
+              </span>
+            )}
+
+            {mediaList.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setIdx((prev) => (prev - 1 + mediaList.length) % mediaList.length)}
+                  aria-label="Mídia anterior"
+                  className="absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-[#293527]/80 text-white flex items-center justify-center hover:bg-[#293527] cursor-pointer"
+                >
+                  <ChevronLeft className="w-5 h-5" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIdx((prev) => (prev + 1) % mediaList.length)}
+                  aria-label="Próxima mídia"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-[#293527]/80 text-white flex items-center justify-center hover:bg-[#293527] cursor-pointer"
+                >
+                  <ChevronRight className="w-5 h-5" aria-hidden="true" />
+                </button>
+              </>
+            )}
+
+            {availability.isFullySold ? (
+              <div className="absolute inset-0 bg-[#293527]/55 flex items-center justify-center pointer-events-none">
+                <span className="bg-[#991B1B] text-white font-bold text-base tracking-[0.16em] px-5 py-2 rounded-lg border-2 border-white -rotate-6">
+                  VENDIDO
+                </span>
+              </div>
+            ) : isCurrentMediaPartSold ? (
+              <div className="absolute inset-x-4 top-1/2 -translate-y-1/2 flex items-center justify-center pointer-events-none">
+                <span className="bg-[#991B1B]/95 text-white font-bold text-xs tracking-[0.14em] px-4 py-1.5 rounded-lg border border-white shadow-sm">
+                  PARTE VENDIDA
+                </span>
+              </div>
+            ) : null}
+          </div>
 
           {mediaList.length > 1 && (
-            <>
-              <span className="absolute top-3 right-3 z-10 px-2.5 py-1 rounded-lg bg-black/65 text-white text-xs font-semibold tabular-nums">
-                {safeIdx + 1}/{mediaList.length}
-              </span>
-              <button
-                type="button"
-                onClick={() => setIdx((prev) => (prev - 1 + mediaList.length) % mediaList.length)}
-                aria-label="Mídia anterior"
-                className="absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-[#293527]/80 text-white flex items-center justify-center hover:bg-[#293527] cursor-pointer"
-              >
-                <ChevronLeft className="w-5 h-5" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setIdx((prev) => (prev + 1) % mediaList.length)}
-                aria-label="Próxima mídia"
-                className="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-[#293527]/80 text-white flex items-center justify-center hover:bg-[#293527] cursor-pointer"
-              >
-                <ChevronRight className="w-5 h-5" aria-hidden="true" />
-              </button>
-            </>
+            <div className="flex items-center gap-2 overflow-x-auto px-3 py-2.5 bg-[#DFD6C4]/80 border-t border-[#D3C7B2]">
+              {mediaList.map((m, mIdx) => {
+                const isActive = mIdx === safeIdx;
+                return (
+                  <button
+                    key={`thumb-${mIdx}`}
+                    type="button"
+                    onClick={() => setIdx(mIdx)}
+                    aria-label={`Ver mídia ${mIdx + 1}`}
+                    className={`relative w-12 h-14 rounded-lg overflow-hidden shrink-0 border-2 cursor-pointer transition-all ${
+                      isActive ? 'border-[#C5A059] ring-1 ring-[#293527]/30' : 'border-white/80 opacity-80 hover:opacity-100'
+                    }`}
+                  >
+                    {m.type === 'video' ? (
+                      <div className="w-full h-full bg-[#293527] text-white flex items-center justify-center text-[10px] font-bold">
+                        Vídeo
+                      </div>
+                    ) : (
+                      <img
+                        src={m.src}
+                        alt={`Miniatura ${mIdx + 1}`}
+                        className="w-full h-full object-cover"
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
           )}
-
-          {availability.isFullySold ? (
-            <div className="absolute inset-0 bg-[#293527]/55 flex items-center justify-center pointer-events-none">
-              <span className="bg-[#991B1B] text-white font-bold text-base tracking-[0.16em] px-5 py-2 rounded-lg border-2 border-white -rotate-6">
-                VENDIDO
-              </span>
-            </div>
-          ) : isCurrentMediaPartSold ? (
-            <div className="absolute inset-x-4 top-1/2 -translate-y-1/2 flex items-center justify-center pointer-events-none">
-              <span className="bg-[#991B1B]/95 text-white font-bold text-xs tracking-[0.14em] px-4 py-1.5 rounded-lg border border-white shadow-sm">
-                PARTE VENDIDA
-              </span>
-            </div>
-          ) : null}
         </div>
 
         {/* Right Contiguous Purchase Module */}

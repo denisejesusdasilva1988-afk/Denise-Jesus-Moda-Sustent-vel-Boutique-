@@ -81,7 +81,7 @@ export const StorefrontEditorModal: React.FC<StorefrontEditorModalProps> = ({
     setErrorMsg(null);
     setIsProcessingImg(true);
     try {
-      const compressed = await compressImageToDataUrl(file, 1200, 0.82, 220000);
+      const compressed = await compressImageToDataUrl(file, 1100, 0.8, 160000);
       setDraft((prev) => ({
         ...prev,
         promoBanner: {
