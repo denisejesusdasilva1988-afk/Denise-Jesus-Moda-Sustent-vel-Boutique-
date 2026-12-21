@@ -445,7 +445,7 @@ export const AppEntryScreen: React.FC<AppEntryScreenProps> = ({
                     className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-oliva-escuro text-[#F7E7C4] text-xs font-bold hover:opacity-95 transition-opacity cursor-pointer"
                   >
                     <ShieldCheck className="w-4 h-4" aria-hidden="true" />
-                    <span>Gerenciar Todas as Lojas (SaaS)</span>
+                    <span>Lojas, Cortesia &amp; Meu Pix (SaaS)</span>
                   </button>
                   <button
                     type="button"
