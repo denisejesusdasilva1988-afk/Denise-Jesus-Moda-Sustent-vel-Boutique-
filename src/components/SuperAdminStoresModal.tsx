@@ -15,14 +15,21 @@ import {
   Copy,
   ExternalLink,
   Loader2,
+  MessageCircle,
   PauseCircle,
   RefreshCw,
   ShieldCheck,
+  Sparkles,
   Store,
   X,
 } from 'lucide-react';
 import { db } from '../firebase';
-import { buildLojaShareUrl, getLojaAccessState, LojaMeta } from '../utils/tenantPaths';
+import {
+  buildCreateStoreUrl,
+  buildLojaShareUrl,
+  getLojaAccessState,
+  LojaMeta,
+} from '../utils/tenantPaths';
 
 interface SuperAdminStoresModalProps {
   isOpen: boolean;
@@ -115,11 +122,11 @@ export const SuperAdminStoresModal: React.FC<SuperAdminStoresModalProps> = ({
     }
   };
 
-  const handleExtendTrial = async (store: LojaMeta) => {
+  const handleExtendTrial = async (store: LojaMeta, days: number) => {
     setBusyId(store.id);
     try {
       const baseMs = Math.max(Date.now(), store.trialEndsAt?.toMillis?.() ?? 0);
-      const nextTrial = Timestamp.fromMillis(baseMs + 7 * 86400000);
+      const nextTrial = Timestamp.fromMillis(baseMs + days * 86400000);
       await updateDoc(doc(db, 'lojas', store.id), {
         status: 'trial',
         trialEndsAt: nextTrial,
@@ -130,7 +137,10 @@ export const SuperAdminStoresModal: React.FC<SuperAdminStoresModalProps> = ({
           s.id === store.id ? { ...s, status: 'trial', trialEndsAt: nextTrial } : s,
         ),
       );
-      onToast('success', `Cortesia de "${store.brandName}" liberada até ${formatDatePt(nextTrial)}.`);
+      onToast(
+        'success',
+        `Cortesia grátis (+${days}d) de "${store.brandName}" liberada até ${formatDatePt(nextTrial)}!`,
+      );
     } catch {
       onToast('error', 'Não foi possível liberar a cortesia agora.');
     } finally {
@@ -151,6 +161,20 @@ export const SuperAdminStoresModal: React.FC<SuperAdminStoresModalProps> = ({
       onToast('error', 'Não foi possível pausar a loja agora.');
     } finally {
       setBusyId(null);
+    }
+  };
+
+  const createStoreUrl = buildCreateStoreUrl();
+  const createStoreWhatsUrl = `https://wa.me/?text=${encodeURIComponent(
+    `Amiga, olha esse aplicativo para montar sua própria loja online com link exclusivo e pedidos pelo WhatsApp! É só abrir este link para criar a sua: ${createStoreUrl}`,
+  )}`;
+
+  const handleCopyCreateStoreLink = async () => {
+    try {
+      await navigator.clipboard.writeText(createStoreUrl);
+      onToast('success', 'Link "Criar Minha Loja" copiado! Envie para suas amigas.');
+    } catch {
+      onToast('error', `Copie manualmente: ${createStoreUrl}`);
     }
   };
 
@@ -236,6 +260,38 @@ export const SuperAdminStoresModal: React.FC<SuperAdminStoresModalProps> = ({
             <div className="bg-[#FEF3C7] border border-[#FCD34D] rounded-xl p-3">
               <p className="text-[11px] text-[#92400E] font-semibold">Pendentes / Pausadas</p>
               <p className="font-serif text-xl font-bold text-[#92400E]">{pendingCount}</p>
+            </div>
+          </div>
+
+          <div className="bg-linho border border-dourado rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-bold text-oliva-escuro flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5 text-dourado shrink-0" aria-hidden="true" />
+                <span>Link para amigas criarem a loja delas</span>
+              </p>
+              <p className="text-[11px] text-[#5E635A] mt-0.5 leading-relaxed">
+                Abre direto em <strong>Criar Minha Loja</strong> (sem suas roupas). Depois a loja
+                aparece aqui para você liberar <strong>+30d</strong> ou <strong>+7d grátis</strong>.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => void handleCopyCreateStoreLink()}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#D8CEBB] bg-white text-oliva-escuro text-xs font-bold hover:bg-[#EAE2D3] cursor-pointer"
+              >
+                <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Copiar Link</span>
+              </button>
+              <a
+                href={createStoreWhatsUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#25D366] text-white text-xs font-bold hover:bg-[#1EBE5B] transition-colors"
+              >
+                <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>WhatsApp</span>
+              </a>
             </div>
           </div>
 
@@ -349,7 +405,16 @@ export const SuperAdminStoresModal: React.FC<SuperAdminStoresModalProps> = ({
                       <button
                         type="button"
                         disabled={isBusy}
-                        onClick={() => void handleExtendTrial(store)}
+                        onClick={() => void handleExtendTrial(store, 30)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-dourado bg-[#FAF6EC] text-oliva-escuro text-xs font-bold hover:bg-[#F3EAD3] disabled:opacity-50 cursor-pointer"
+                      >
+                        <CalendarPlus className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>+30d Cortesia</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => void handleExtendTrial(store, 7)}
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#D8CEBB] bg-linho text-oliva-escuro text-xs font-semibold hover:bg-[#EAE2D3] disabled:opacity-50 cursor-pointer"
                       >
                         <CalendarPlus className="w-3.5 h-3.5" aria-hidden="true" />

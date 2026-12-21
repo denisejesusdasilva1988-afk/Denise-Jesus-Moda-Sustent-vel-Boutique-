@@ -15,6 +15,7 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { formatCpf, isValidCpf, stripCpf } from '../utils/cpf';
+import { buildCreateStoreUrl } from '../utils/tenantPaths';
 import { InfoPageTab } from './InfoPagesModal';
 
 interface AppEntryScreenProps {
@@ -454,6 +455,17 @@ export const AppEntryScreen: React.FC<AppEntryScreenProps> = ({
                     <Share2 className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Compartilhar Link da Loja</span>
                   </button>
+                  <a
+                    href={`https://wa.me/?text=${encodeURIComponent(
+                      `Amiga, olha esse aplicativo para montar sua própria loja online com link exclusivo e pedidos pelo WhatsApp! Clique aqui para criar a sua: ${buildCreateStoreUrl()}`,
+                    )}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-dourado text-oliva-escuro text-xs font-bold hover:bg-[#D4B26E] transition-colors"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Convidar Amigas (Criar Loja)</span>
+                  </a>
                 </div>
               ) : ownedLojaId ? (
                 <div className="space-y-2.5">

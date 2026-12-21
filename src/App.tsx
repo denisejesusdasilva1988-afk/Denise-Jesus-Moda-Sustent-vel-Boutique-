@@ -164,6 +164,7 @@ import {
   getVitrineCollection,
   getVitrineDoc,
   isAppEntryModeFromUrl,
+  isCreateStoreModeFromUrl,
   LojaMeta,
 } from './utils/tenantPaths';
 import {
@@ -580,7 +581,9 @@ export default function App() {
   const [isAdmin, setIsAdmin] = useState(false);
   const [isAdminMode, setIsAdminMode] = useState(false);
   const [isAuthLoading, setIsAuthLoading] = useState(false);
-  const [isCreateStoreOpen, setIsCreateStoreOpen] = useState(false);
+  const [isCreateStoreOpen, setIsCreateStoreOpen] = useState<boolean>(() =>
+    isCreateStoreModeFromUrl(),
+  );
   const [isSuperAdminStoresOpen, setIsSuperAdminStoresOpen] = useState(false);
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
   const [shareModalTarget, setShareModalTarget] = useState<{

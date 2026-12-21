@@ -148,6 +148,12 @@ export function isAppEntryModeFromUrl(): boolean {
   return isStandalone;
 }
 
+export function isCreateStoreModeFromUrl(): boolean {
+  if (typeof window === 'undefined') return false;
+  const params = new URLSearchParams(window.location.search);
+  return params.get('criar-loja') === '1' || params.get('criar') === '1';
+}
+
 export function buildLojaShareUrl(lojaId: string | null): string {
   if (typeof window === 'undefined') return '';
   const url = new URL(window.location.href);
@@ -164,6 +170,15 @@ export function buildAppEntryUrl(): string {
   url.search = '';
   url.hash = '';
   url.searchParams.set('app', '1');
+  return url.toString();
+}
+
+export function buildCreateStoreUrl(): string {
+  if (typeof window === 'undefined') return '';
+  const url = new URL(window.location.href);
+  url.search = '';
+  url.hash = '';
+  url.searchParams.set('criar-loja', '1');
   return url.toString();
 }
 

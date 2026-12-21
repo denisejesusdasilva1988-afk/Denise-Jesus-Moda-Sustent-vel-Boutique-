@@ -10,7 +10,7 @@ import {
   Store,
   X,
 } from 'lucide-react';
-import { buildAppEntryUrl, buildLojaShareUrl } from '../utils/tenantPaths';
+import { buildCreateStoreUrl, buildLojaShareUrl } from '../utils/tenantPaths';
 
 interface ShareStoreModalProps {
   isOpen: boolean;
@@ -51,7 +51,10 @@ export const ShareStoreModal: React.FC<ShareStoreModalProps> = ({
 
   const cleanName = (storeName || 'Minha Loja').trim();
   const storeUrl = buildLojaShareUrl(storeSlug);
-  const appUrl = buildAppEntryUrl();
+  const createStoreUrl = buildCreateStoreUrl();
+  const createStoreWhatsUrl = `https://wa.me/?text=${encodeURIComponent(
+    `Monte sua própria loja online com link exclusivo e pedidos pelo WhatsApp! É só clicar aqui para criar a sua: ${createStoreUrl}`,
+  )}`;
   const shareMessage = `Confira a vitrine da loja ${cleanName}! Entre direto para ver as peças e novidades (não precisa de cadastro): ${storeUrl}`;
 
   const whatsappShareUrl = `https://wa.me/?text=${encodeURIComponent(shareMessage)}`;
@@ -111,14 +114,14 @@ export const ShareStoreModal: React.FC<ShareStoreModalProps> = ({
     }
   };
 
-  const handleCopyAppLink = async () => {
-    const ok = await copyText(appUrl);
+  const handleCopyCreateStoreLink = async () => {
+    const ok = await copyText(createStoreUrl);
     if (ok) {
       setCopiedApp(true);
-      onToast?.('success', 'Link do aplicativo copiado para convidar outros lojistas!');
+      onToast?.('success', 'Link "Criar Minha Loja" copiado para enviar às amigas!');
       setTimeout(() => setCopiedApp(false), 3000);
     } else {
-      onToast?.('error', `Copie o link do app: ${appUrl}`);
+      onToast?.('error', `Copie o link: ${createStoreUrl}`);
     }
   };
 
@@ -317,23 +320,35 @@ export const ShareStoreModal: React.FC<ShareStoreModalProps> = ({
                 </span>
               </div>
 
-              <div className="pt-3 border-t border-[#E2D9C8] flex items-center justify-between gap-3">
+              <div className="pt-3 border-t border-[#E2D9C8] space-y-2">
                 <div className="min-w-0">
                   <p className="text-[11px] font-bold text-oliva-escuro flex items-center gap-1.5">
                     <Smartphone className="w-3.5 h-3.5 text-oliva shrink-0" aria-hidden="true" />
-                    <span>Convidar outro lojista?</span>
+                    <span>Convidar amigas para criar a loja delas</span>
                   </p>
                   <p className="text-[11px] text-[#5E635A] leading-snug">
-                    Envia o app (tela de cadastro) para outra pessoa montar a loja dela.
+                    Link que abre direto em <strong>Criar Minha Loja</strong> (sem suas roupas).
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => void handleCopyAppLink()}
-                  className="px-3 py-2 rounded-lg border border-dourado bg-linho text-oliva-escuro text-[11px] font-bold hover:bg-[#EAE2D3] transition-colors cursor-pointer shrink-0"
-                >
-                  {copiedApp ? 'Copiado!' : 'Copiar app'}
-                </button>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyCreateStoreLink()}
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-dourado bg-linho text-oliva-escuro text-[11px] font-bold hover:bg-[#EAE2D3] transition-colors cursor-pointer"
+                  >
+                    <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{copiedApp ? 'Copiado!' : 'Copiar "Criar Loja"'}</span>
+                  </button>
+                  <a
+                    href={createStoreWhatsUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#25D366] text-white text-[11px] font-bold hover:bg-[#1EBE5B] transition-colors"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>WhatsApp</span>
+                  </a>
+                </div>
               </div>
             </>
           )}
