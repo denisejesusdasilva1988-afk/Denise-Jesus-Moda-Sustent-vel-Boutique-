@@ -43,6 +43,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Share2,
   ShieldCheck,
   Sparkles,
   Store,
@@ -68,6 +69,7 @@ import { ProductCard } from './components/ProductCard';
 import { ProductDetailModal } from './components/ProductDetailModal';
 import { PromoBanner } from './components/PromoBanner';
 import { PushComunicadoModal } from './components/PushComunicadoModal';
+import { ShareStoreModal } from './components/ShareStoreModal';
 import {
   StorefrontEditorModal,
   StorefrontEditorTab,
@@ -581,6 +583,11 @@ export default function App() {
   const [isCreateStoreOpen, setIsCreateStoreOpen] = useState(false);
   const [isSuperAdminStoresOpen, setIsSuperAdminStoresOpen] = useState(false);
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
+  const [shareModalTarget, setShareModalTarget] = useState<{
+    slug: string | null;
+    name: string;
+    isOwnerView: boolean;
+  } | null>(null);
 
   const [items, setItems] = useState<Peca[]>([]);
   const [isLoadingCatalog, setIsLoadingCatalog] = useState(true);
@@ -3341,7 +3348,16 @@ export default function App() {
           onOpenOwnedStore={(slug) => handleGoToStore(slug)}
           onOpenCreateStore={() => setIsCreateStoreOpen(true)}
           onOpenSuperAdminStores={() => setIsSuperAdminStoresOpen(true)}
-          onCopyStoreLink={(slug) => void handleCopyStoreLinkBySlug(slug)}
+          onCopyStoreLink={(slug) =>
+            setShareModalTarget({
+              slug,
+              name:
+                slug && slug !== 'denise-jesus'
+                  ? slug
+                  : storefront.brandName || STORE_INFO.brandName,
+              isOwnerView: true,
+            })
+          }
           onOpenInfoPage={openInfoPage}
         />
 
@@ -3377,6 +3393,15 @@ export default function App() {
           storeSlug={ownedLojaId}
           whatsappNumber={STORE_INFO.whatsappNumber}
           onClose={() => setIsCheckoutOpen(false)}
+          onToast={showToast}
+        />
+
+        <ShareStoreModal
+          isOpen={Boolean(shareModalTarget)}
+          storeSlug={shareModalTarget?.slug ?? null}
+          storeName={shareModalTarget?.name || 'Minha Loja'}
+          isOwnerView={shareModalTarget?.isOwnerView ?? true}
+          onClose={() => setShareModalTarget(null)}
           onToast={showToast}
         />
       </>
@@ -3739,11 +3764,17 @@ export default function App() {
 
                 <button
                   type="button"
-                  onClick={() => void handleCopyCurrentStoreLink()}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-dourado bg-linho text-oliva-escuro text-xs font-semibold hover:bg-[#EAE2D3] transition-colors cursor-pointer"
+                  onClick={() =>
+                    setShareModalTarget({
+                      slug: activeLojaId,
+                      name: storefront.brandName || lojaMeta?.brandName || activeLojaId || STORE_INFO.brandName,
+                      isOwnerView: true,
+                    })
+                  }
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-dourado bg-linho text-oliva-escuro text-xs font-bold hover:bg-[#EAE2D3] transition-colors cursor-pointer"
                 >
-                  <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Copiar Link da Loja</span>
+                  <Share2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Compartilhar Loja</span>
                 </button>
                 <button
                   type="button"
@@ -4112,6 +4143,20 @@ export default function App() {
         <div className="pt-3 mt-3 border-t border-[#E2D9C8]/70 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-[11px]">
           <button
             type="button"
+            onClick={() =>
+              setShareModalTarget({
+                slug: activeLojaId,
+                name: storefront.brandName || lojaMeta?.brandName || activeLojaId || STORE_INFO.brandName,
+                isOwnerView: isAdmin,
+              })
+            }
+            className="font-semibold text-oliva hover:underline cursor-pointer inline-flex items-center gap-1"
+          >
+            <Share2 className="w-3 h-3" aria-hidden="true" />
+            <span>Compartilhar Loja</span>
+          </button>
+          <button
+            type="button"
             onClick={() => openInfoPage('sobre')}
             className="font-semibold text-oliva hover:underline cursor-pointer"
           >
@@ -4330,6 +4375,15 @@ export default function App() {
         storeSlug={activeLojaId}
         whatsappNumber={STORE_INFO.whatsappNumber}
         onClose={() => setIsCheckoutOpen(false)}
+        onToast={showToast}
+      />
+
+      <ShareStoreModal
+        isOpen={Boolean(shareModalTarget)}
+        storeSlug={shareModalTarget?.slug ?? null}
+        storeName={shareModalTarget?.name || storefront.brandName || STORE_INFO.brandName}
+        isOwnerView={shareModalTarget?.isOwnerView ?? true}
+        onClose={() => setShareModalTarget(null)}
         onToast={showToast}
       />
     </div>

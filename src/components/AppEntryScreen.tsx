@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import {
   CheckCircle2,
-  Copy,
   Eye,
   EyeOff,
   KeyRound,
@@ -9,6 +8,7 @@ import {
   LogOut,
   Mail,
   RefreshCw,
+  Share2,
   ShieldCheck,
   Sparkles,
   Store,
@@ -451,8 +451,8 @@ export const AppEntryScreen: React.FC<AppEntryScreenProps> = ({
                     onClick={() => onCopyStoreLink(null)}
                     className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl border border-dourado bg-linho text-oliva-escuro text-xs font-bold hover:bg-[#EAE2D3] transition-colors cursor-pointer"
                   >
-                    <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Copiar Link da Minha Loja (Clientes)</span>
+                    <Share2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Compartilhar Link da Loja</span>
                   </button>
                 </div>
               ) : ownedLojaId ? (
@@ -470,8 +470,8 @@ export const AppEntryScreen: React.FC<AppEntryScreenProps> = ({
                     onClick={() => onCopyStoreLink(ownedLojaId)}
                     className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl border border-dourado bg-linho text-oliva-escuro text-xs font-bold hover:bg-[#EAE2D3] transition-colors cursor-pointer"
                   >
-                    <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Copiar Link da Minha Loja (Clientes)</span>
+                    <Share2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Compartilhar Link da Loja</span>
                   </button>
                 </div>
               ) : (
