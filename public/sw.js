@@ -1,4 +1,4 @@
-const CACHE_NAME = 'compras-inteligente-pdv-v3';
+const CACHE_NAME = 'compras-inteligente-pdv-v4';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(self.skipWaiting());
@@ -12,6 +12,27 @@ self.addEventListener('activate', (event) => {
         Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))),
       )
       .then(() => self.clients.claim()),
+  );
+});
+
+// Network-first handler for same-origin GET requests so the app is fully installable as a PWA
+// while always delivering the latest published version when online.
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+
+  event.respondWith(
+    fetch(req)
+      .then((res) => {
+        if (res && res.ok && (req.mode === 'navigate' || url.pathname.match(/\.(png|jpg|jpeg|svg|webp|webmanifest|js|css)$/))) {
+          const copy = res.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => undefined);
+        }
+        return res;
+      })
+      .catch(() => caches.match(req).then((cached) => cached || Response.error())),
   );
 });
 
@@ -39,9 +60,9 @@ self.addEventListener('push', (event) => {
   event.waitUntil(
     self.registration.showNotification(payload.title, {
       body: payload.body,
-      icon: './pwa-192x192.png',
-      badge: './pwa-192x192.png',
-      tag: 'brecho-dj-novidades',
+      icon: './pwa-192x192.png?v=3',
+      badge: './pwa-192x192.png?v=3',
+      tag: 'compras-inteligente-pdv-novidades',
       renotify: true,
       data: { url: payload.url },
     }),

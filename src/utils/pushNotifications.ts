@@ -54,7 +54,7 @@ export const triggerStoreNotification = async (
   if (!isPushSupported() || Notification.permission !== 'granted') {
     return false;
   }
-  const iconUrl = `${getBaseUrl()}pwa-192x192.png`;
+  const iconUrl = `${getBaseUrl()}pwa-192x192.png?v=3`;
   const options: NotificationOptions = {
     body,
     icon: iconUrl,
@@ -111,7 +111,7 @@ export const requestPushPermissionAndSubscribe = async (): Promise<{
         // Ignore storage quota error
       }
       await triggerStoreNotification(
-        'Brechó D.J · Loja do 10 — Denise Jesus',
+        'Compras inteligente - PDV',
         'Notificações ativadas! Você será avisada das Novidades da Semana e comunicados.',
         '#vitrine',
       );
