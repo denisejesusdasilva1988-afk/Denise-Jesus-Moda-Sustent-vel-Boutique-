@@ -1,4 +1,4 @@
-const CACHE_NAME = 'compras-inteligente-pdv-v4';
+const CACHE_NAME = 'compras-inteligente-pdv-v6';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(self.skipWaiting());
@@ -15,8 +15,6 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// Network-first handler for same-origin GET requests so the app is fully installable as a PWA
-// while always delivering the latest published version when online.
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
@@ -26,9 +24,17 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     fetch(req)
       .then((res) => {
-        if (res && res.ok && (req.mode === 'navigate' || url.pathname.match(/\.(png|jpg|jpeg|svg|webp|webmanifest|js|css)$/))) {
+        if (
+          res &&
+          res.ok &&
+          (req.mode === 'navigate' ||
+            url.pathname.match(/\.(png|jpg|jpeg|svg|webp|webmanifest|js|css)$/))
+        ) {
           const copy = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => undefined);
+          caches
+            .open(CACHE_NAME)
+            .then((cache) => cache.put(req, copy))
+            .catch(() => undefined);
         }
         return res;
       })
@@ -38,7 +44,7 @@ self.addEventListener('fetch', (event) => {
 
 self.addEventListener('push', (event) => {
   let payload = {
-    title: 'Compras inteligente - PDV',
+    title: 'Compras Inteligente PDV',
     body: 'Novidades da semana e comunicados atualizados na vitrine!',
     url: './#vitrine',
   };
@@ -60,8 +66,8 @@ self.addEventListener('push', (event) => {
   event.waitUntil(
     self.registration.showNotification(payload.title, {
       body: payload.body,
-      icon: './pwa-192x192.png?v=3',
-      badge: './pwa-192x192.png?v=3',
+      icon: './compras-pdv-192.png',
+      badge: './compras-pdv-192.png',
       tag: 'compras-inteligente-pdv-novidades',
       renotify: true,
       data: { url: payload.url },

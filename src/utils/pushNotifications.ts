@@ -54,7 +54,7 @@ export const triggerStoreNotification = async (
   if (!isPushSupported() || Notification.permission !== 'granted') {
     return false;
   }
-  const iconUrl = `${getBaseUrl()}pwa-192x192.png?v=3`;
+  const iconUrl = `${getBaseUrl()}compras-pdv-192.png`;
   const options: NotificationOptions = {
     body,
     icon: iconUrl,
@@ -111,7 +111,7 @@ export const requestPushPermissionAndSubscribe = async (): Promise<{
         // Ignore storage quota error
       }
       await triggerStoreNotification(
-        'Compras inteligente - PDV',
+        'Compras Inteligente PDV',
         'Notificações ativadas! Você será avisada das Novidades da Semana e comunicados.',
         '#vitrine',
       );

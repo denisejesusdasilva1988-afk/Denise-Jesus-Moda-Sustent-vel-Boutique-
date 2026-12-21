@@ -50,6 +50,7 @@ import {
 } from 'lucide-react';
 import { AdminStockSummary } from './components/AdminStockSummary';
 import { AgendaAdminModal } from './components/AgendaAdminModal';
+import { AppEntryScreen } from './components/AppEntryScreen';
 import { BagDrawer, ResolvedBagItem } from './components/BagDrawer';
 import { CommunityPushSection } from './components/CommunityPushSection';
 import { ConfirmModal } from './components/ConfirmModal';
@@ -160,6 +161,7 @@ import {
   getPecasCollection,
   getVitrineCollection,
   getVitrineDoc,
+  isAppEntryModeFromUrl,
   LojaMeta,
 } from './utils/tenantPaths';
 import {
@@ -558,6 +560,9 @@ const FILTER_TABS: { id: FilterOption; label: string }[] = [
 
 export default function App() {
   const activeLojaId = useMemo(() => getActiveLojaIdFromUrl(), []);
+  const isAppGateMode = useMemo(() => isAppEntryModeFromUrl(), []);
+  const [bypassAppGate, setBypassAppGate] = useState(false);
+  const [authInitialized, setAuthInitialized] = useState(false);
   const cachePrefix = activeLojaId ? `loja_${activeLojaId}_` : '';
   const basePath = getLojaBasePrefix(activeLojaId);
   setMediaStoreLojaId(activeLojaId);
@@ -739,8 +744,10 @@ export default function App() {
       if (!firebaseUser) {
         setIsSuperAdmin(false);
         setOwnedLojaId(null);
+        setUserCpfMasked(null);
         setIsAdmin(false);
         setIsAdminMode(false);
+        setAuthInitialized(true);
         return;
       }
 
@@ -795,6 +802,8 @@ export default function App() {
         }
       } catch {
         setUserCpfMasked(null);
+      } finally {
+        setAuthInitialized(true);
       }
     });
     return () => unsubscribe();
@@ -1488,7 +1497,7 @@ export default function App() {
   };
 
   const handleCreateEmailAccountFromModal = async (payload: {
-    fullName: string;
+    fullName?: string;
     email: string;
     cpf: string;
     password: string;
@@ -1496,10 +1505,9 @@ export default function App() {
     setIsAuthLoading(true);
     try {
       const cleanEmail = payload.email.trim().toLowerCase();
-      const cleanName = payload.fullName.trim().slice(0, 80);
-      if (cleanName.length < 2) {
-        return { error: 'Informe seu nome completo (mínimo 2 letras).' };
-      }
+      const emailPrefix = cleanEmail.split('@')[0] || 'Usuário';
+      const rawName = (payload.fullName?.trim() || emailPrefix).slice(0, 80);
+      const cleanName = rawName.length >= 2 ? rawName : 'Usuário';
       if (!isValidCpf(payload.cpf)) {
         return { error: 'Digite um CPF válido com 11 dígitos.' };
       }
@@ -1696,6 +1704,22 @@ export default function App() {
       return null;
     } catch (err) {
       return mapAuthErrorMessage(err);
+    }
+  };
+
+  const handleRefreshVerificationFromApp = async (): Promise<boolean> => {
+    const activeUser = auth.currentUser;
+    if (!activeUser) return false;
+    try {
+      await activeUser.reload();
+      await activeUser.getIdToken(true);
+      if (activeUser.emailVerified) {
+        await finalizeSignedInUser(activeUser);
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
     }
   };
 
@@ -3246,19 +3270,118 @@ export default function App() {
     throw fatalError;
   }
 
-  const handleCopyCurrentStoreLink = async () => {
-    const url = buildLojaShareUrl(activeLojaId);
+  const handleCopyStoreLinkBySlug = async (slug: string | null) => {
+    const url = buildLojaShareUrl(slug);
     try {
       await navigator.clipboard.writeText(url);
-      showToast('success', 'Link da sua loja copiado!');
+      showToast('success', 'Link da loja copiado! Envie para suas clientes pelo WhatsApp.');
     } catch {
       showToast('error', `Copie o link: ${url}`);
     }
   };
 
+  const handleCopyCurrentStoreLink = async () => {
+    await handleCopyStoreLinkBySlug(activeLojaId);
+  };
+
   const handleGoToStore = (slug: string | null) => {
     window.location.href = buildLojaShareUrl(slug);
   };
+
+  if (isAppGateMode && !bypassAppGate) {
+    return (
+      <>
+        {feedback && (
+          <div className="fixed top-4 right-4 z-[60] max-w-sm">
+            <div
+              role="status"
+              className={`flex items-start gap-3 px-4 py-3 rounded-xl border text-xs font-semibold shadow-md ${
+                feedback.type === 'success'
+                  ? 'bg-[#DCFCE7] border-[#22C55E] text-[#166534]'
+                  : 'bg-[#FEE2E2] border-[#EF4444] text-[#991B1B]'
+              }`}
+            >
+              <span className="flex-1 leading-relaxed">{feedback.text}</span>
+              <button
+                type="button"
+                onClick={() => setFeedback(null)}
+                aria-label="Fechar aviso"
+                className="opacity-70 hover:opacity-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        <AppEntryScreen
+          authInitialized={authInitialized}
+          isAuthLoading={isAuthLoading}
+          signedInEmail={user?.email}
+          emailVerified={user?.emailVerified}
+          userCpfMasked={userCpfMasked}
+          isSuperAdmin={isSuperAdmin}
+          ownedLojaId={ownedLojaId}
+          onSignInGoogle={handleSignInGoogleFromModal}
+          onSignInEmail={handleSignInEmailFromModal}
+          onCreateEmailAccount={handleCreateEmailAccountFromModal}
+          onResetPassword={handleResetPasswordFromModal}
+          onResetPasswordByCpf={handleResetPasswordByCpfFromModal}
+          onLinkCpf={handleLinkCpfFromModal}
+          onResendVerification={handleResendVerificationFromModal}
+          onRefreshVerification={handleRefreshVerificationFromApp}
+          onSignOut={handleSignOut}
+          onOpenFlagshipStore={() => {
+            setBypassAppGate(true);
+            if (isSuperAdmin) {
+              setIsAdmin(true);
+              setIsAdminMode(true);
+            }
+          }}
+          onOpenOwnedStore={(slug) => handleGoToStore(slug)}
+          onOpenCreateStore={() => setIsCreateStoreOpen(true)}
+          onOpenSuperAdminStores={() => setIsSuperAdminStoresOpen(true)}
+          onCopyStoreLink={(slug) => void handleCopyStoreLinkBySlug(slug)}
+          onOpenInfoPage={openInfoPage}
+        />
+
+        <CreateStoreModal
+          isOpen={isCreateStoreOpen}
+          signedInUser={user}
+          existingLojaId={ownedLojaId}
+          onClose={() => setIsCreateStoreOpen(false)}
+          onCreated={(slug) => handleGoToStore(slug)}
+          onSignInGoogle={handleSignInGoogleFromModal}
+        />
+
+        <SuperAdminStoresModal
+          isOpen={isSuperAdminStoresOpen}
+          onClose={() => setIsSuperAdminStoresOpen(false)}
+          onToast={showToast}
+        />
+
+        <InfoPagesModal
+          isOpen={isInfoPageOpen}
+          initialTab={infoPageTab}
+          brandName="Compras Inteligente PDV"
+          whatsappNumber={STORE_INFO.whatsappNumber}
+          whatsappDisplay={STORE_INFO.whatsappDisplay}
+          onClose={closeInfoPage}
+          onOpenLogin={() => closeInfoPage()}
+          onOpenCheckout={() => setIsCheckoutOpen(true)}
+        />
+
+        <PlansCheckoutModal
+          isOpen={isCheckoutOpen}
+          initialTab="site"
+          storeSlug={ownedLojaId}
+          whatsappNumber={STORE_INFO.whatsappNumber}
+          onClose={() => setIsCheckoutOpen(false)}
+          onToast={showToast}
+        />
+      </>
+    );
+  }
 
   const renewalWhatsLink = buildWhatsAppLink(
     STORE_INFO.whatsappNumber,
@@ -3381,6 +3504,7 @@ export default function App() {
       <Navbar
         brandName={storefront.brandName}
         logoUrl={logoUrl}
+        isMainStore={!activeLojaId}
         isSignedIn={Boolean(user)}
         isAdminMode={isAdminMode}
         isAuthLoading={isAuthLoading}
@@ -3602,16 +3726,25 @@ export default function App() {
                   </button>
                 )}
 
-                {activeLojaId && (
+                {isAppGateMode && (
                   <button
                     type="button"
-                    onClick={() => void handleCopyCurrentStoreLink()}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-dourado bg-linho text-oliva-escuro text-xs font-semibold hover:bg-[#EAE2D3] transition-colors cursor-pointer"
+                    onClick={() => setBypassAppGate(false)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#D8CEBB] bg-white text-oliva-escuro text-xs font-semibold hover:bg-linho transition-colors cursor-pointer"
                   >
-                    <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Copiar Link da Loja</span>
+                    <Store className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Início do App</span>
                   </button>
                 )}
+
+                <button
+                  type="button"
+                  onClick={() => void handleCopyCurrentStoreLink()}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-dourado bg-linho text-oliva-escuro text-xs font-semibold hover:bg-[#EAE2D3] transition-colors cursor-pointer"
+                >
+                  <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Copiar Link da Loja</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => openNewPecaModal('vestidos', '')}

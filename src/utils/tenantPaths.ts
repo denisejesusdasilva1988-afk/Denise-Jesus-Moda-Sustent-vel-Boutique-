@@ -131,14 +131,39 @@ export function getComunicadoDoc(lojaId: string | null, comunicadoId: string) {
     : doc(db, 'comunicados', comunicadoId);
 }
 
+export function isAppEntryModeFromUrl(): boolean {
+  if (typeof window === 'undefined') return false;
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('app') === '1' || params.get('modo') === 'app') return true;
+  const hasStorefrontTarget =
+    Boolean(params.get('loja')) ||
+    Boolean(params.get('peca')) ||
+    Boolean(params.get('pagina')) ||
+    params.get('vitrine') === '1';
+  if (hasStorefrontTarget) return false;
+  const isStandalone =
+    (typeof window.matchMedia === 'function' &&
+      window.matchMedia('(display-mode: standalone)').matches) ||
+    Boolean((window.navigator as Navigator & { standalone?: boolean }).standalone);
+  return isStandalone;
+}
+
 export function buildLojaShareUrl(lojaId: string | null): string {
   if (typeof window === 'undefined') return '';
   const url = new URL(window.location.href);
   url.search = '';
   url.hash = '';
-  if (lojaId && lojaId !== FLAGSHIP_LOJA_SLUG) {
-    url.searchParams.set('loja', lojaId);
-  }
+  const targetSlug = lojaId && lojaId !== FLAGSHIP_LOJA_SLUG ? lojaId : FLAGSHIP_LOJA_SLUG;
+  url.searchParams.set('loja', targetSlug);
+  return url.toString();
+}
+
+export function buildAppEntryUrl(): string {
+  if (typeof window === 'undefined') return '';
+  const url = new URL(window.location.href);
+  url.search = '';
+  url.hash = '';
+  url.searchParams.set('app', '1');
   return url.toString();
 }
 

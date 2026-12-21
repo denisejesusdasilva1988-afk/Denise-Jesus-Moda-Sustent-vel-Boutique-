@@ -104,7 +104,9 @@ export const Hero: React.FC<HeroProps> = ({
               <div className="flex items-center gap-4 mb-6">
                 {(() => {
                   const isNewIcon =
-                    logoUrl.includes('pwa-512x512.png') || logoUrl.includes('pwa-192x192.png');
+                    logoUrl.includes('compras-pdv-') ||
+                    logoUrl.includes('pwa-512x512.png') ||
+                    logoUrl.includes('pwa-192x192.png');
                   return (
                     <div
                       className={`w-20 h-20 sm:w-24 sm:h-24 rounded-2xl overflow-hidden shrink-0 flex items-center justify-center border ${

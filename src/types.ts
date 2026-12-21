@@ -617,7 +617,7 @@ export const STORE_INFO = {
     'denisejesus1988@gmail.com',
   ] as readonly string[],
   publicUrl: 'https://denisejesusdasilva1988-afk.github.io/Denise-Jesus-Moda-Sustent-vel-Boutique-/',
-  defaultLogo: `${ASSET_BASE}pwa-512x512.png`,
+  defaultLogo: `${ASSET_BASE}compras-pdv-512.png`,
 };
 
 export function isAdminEmailAddress(email?: string | null): boolean {

@@ -32,7 +32,7 @@ interface LoginModalProps {
   onSignInGoogle: () => Promise<string | null>;
   onSignInEmail?: (identifier: string, password: string) => Promise<string | null>;
   onCreateEmailAccount?: (payload: {
-    fullName: string;
+    fullName?: string;
     email: string;
     cpf: string;
     password: string;
@@ -48,14 +48,14 @@ interface LoginModalProps {
   onGoToOwnedStore?: (slug: string) => void;
 }
 
-type AuthTab = 'email' | 'google';
 type EmailMode = 'login' | 'register' | 'reset';
 type ResetMode = 'cpf' | 'email';
+
+const APP_ICON_SRC = `${import.meta.env.BASE_URL || './'}compras-pdv-192.png`;
 
 export const LoginModal: React.FC<LoginModalProps> = ({
   isOpen,
   brandName,
-  logoUrl,
   isAuthLoading,
   signedInEmail,
   emailVerified = true,
@@ -77,12 +77,10 @@ export const LoginModal: React.FC<LoginModalProps> = ({
   onOpenCreateStore,
   onGoToOwnedStore,
 }) => {
-  const [authTab, setAuthTab] = useState<AuthTab>('email');
   const [emailMode, setEmailMode] = useState<EmailMode>('login');
   const [resetMode, setResetMode] = useState<ResetMode>('cpf');
 
   const [loginIdentifier, setLoginIdentifier] = useState('');
-  const [fullNameInput, setFullNameInput] = useState('');
   const [emailInput, setEmailInput] = useState('');
   const [cpfInput, setCpfInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
@@ -95,13 +93,13 @@ export const LoginModal: React.FC<LoginModalProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [isSendingVerify, setIsSendingVerify] = useState(false);
-  const [logoError, setLogoError] = useState(false);
+  const [iconError, setIconError] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
       setErrorMsg(null);
       setSuccessMsg(null);
-      setLogoError(false);
+      setIconError(false);
       setShowPassword(false);
       setEmailMode('login');
       setResetMode('cpf');
@@ -125,16 +123,12 @@ export const LoginModal: React.FC<LoginModalProps> = ({
 
   if (!isOpen) return null;
 
-  const isNewIcon =
-    logoUrl.includes('pwa-512x512.png') || logoUrl.includes('pwa-192x192.png');
-
   const clearMessages = () => {
     setErrorMsg(null);
     setSuccessMsg(null);
   };
 
   const handleLoginIdentifierChange = (raw: string) => {
-    // Auto-format as CPF when user types only digits/CPF punctuation
     if (!raw.includes('@') && /^[0-9.\-\s]*$/.test(raw) && stripCpf(raw).length > 0) {
       setLoginIdentifier(formatCpf(raw));
     } else {
@@ -148,7 +142,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
     if (err) setErrorMsg(err);
   };
 
-  const handleEmailSubmit = async (e: React.FormEvent) => {
+  const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     clearMessages();
 
@@ -164,7 +158,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
           setErrorMsg(result.error);
         } else {
           setSuccessMsg(
-            `Link de recuperação enviado para ${result.maskedEmail || 'o e-mail cadastrado'}! Confira sua caixa de entrada e o spam.`,
+            `Sua conta está no e-mail ${result.maskedEmail || 'cadastrado'}. Enviamos o link de nova senha para essa caixa de entrada (confira também o spam)!`,
           );
           setCpfInput('');
         }
@@ -189,12 +183,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
     }
 
     if (emailMode === 'register') {
-      const cleanName = fullNameInput.trim();
       const trimmedEmail = emailInput.trim().toLowerCase();
-      if (cleanName.length < 2) {
-        setErrorMsg('Informe seu nome completo (mínimo 2 letras).');
-        return;
-      }
       if (!trimmedEmail || !trimmedEmail.includes('@')) {
         setErrorMsg('Digite um e-mail válido.');
         return;
@@ -208,12 +197,11 @@ export const LoginModal: React.FC<LoginModalProps> = ({
         return;
       }
       if (passwordInput !== confirmPasswordInput) {
-        setErrorMsg('As senhas não conferem. Digite a mesma senha nos dois campos.');
+        setErrorMsg('As senhas não conferem. Digite exatamente a mesma senha.');
         return;
       }
       if (!onCreateEmailAccount) return;
       const res = await onCreateEmailAccount({
-        fullName: cleanName,
         email: trimmedEmail,
         cpf: cpfInput,
         password: passwordInput,
@@ -223,7 +211,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
       } else {
         setSuccessMsg(
           res?.warning ||
-            'Cadastro criado com CPF! Enviamos um link de confirmação para o seu e-mail. Confirme uma vez para liberar o painel.',
+            'Cadastro criado com E-mail e CPF! Enviamos um link de confirmação para o seu e-mail. Confirme uma vez para liberar o painel.',
         );
         setPasswordInput('');
         setConfirmPasswordInput('');
@@ -265,7 +253,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
         setErrorMsg(res.error);
       } else {
         setSuccessMsg(
-          `CPF (${res.cpfMasked || '***.***.***-**'}) vinculado! Agora você já pode recuperar sua senha usando o CPF.`,
+          `CPF (${res.cpfMasked || '***.***.***-**'}) vinculado! Se um dia esquecer seu e-mail ou senha, recupere usando o CPF.`,
         );
         setLinkCpfInput('');
       }
@@ -306,8 +294,8 @@ export const LoginModal: React.FC<LoginModalProps> = ({
         className="w-full max-w-md bg-linho-card border border-[#E2D9C8] rounded-2xl overflow-hidden shadow-xl max-h-[92vh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
-        <div className="bg-oliva-escuro text-white px-6 py-5 border-b-2 border-dourado relative shrink-0">
+        {/* Header always displays Compras Inteligente PDV + new castle icon */}
+        <div className="bg-[#121212] text-white px-6 py-4 border-b-2 border-dourado relative shrink-0">
           <button
             type="button"
             onClick={onClose}
@@ -318,36 +306,31 @@ export const LoginModal: React.FC<LoginModalProps> = ({
           </button>
 
           <div className="flex items-center gap-3.5 pr-8">
-            <div
-              className={`w-12 h-12 rounded-xl overflow-hidden shrink-0 flex items-center justify-center border ${
-                isNewIcon ? 'bg-[#121212] border-dourado' : 'bg-white border-dourado p-0.5'
-              }`}
-            >
-              {!logoError ? (
+            <div className="w-12 h-12 rounded-xl overflow-hidden shrink-0 flex items-center justify-center bg-[#121212] border border-dourado/90">
+              {!iconError ? (
                 <img
-                  src={logoUrl}
-                  alt={`Logo ${brandName}`}
-                  referrerPolicy="no-referrer"
-                  onError={() => setLogoError(true)}
-                  className={`w-full h-full ${isNewIcon ? 'object-cover' : 'object-contain rounded-lg'}`}
+                  src={APP_ICON_SRC}
+                  alt="Ícone Compras Inteligente PDV"
+                  onError={() => setIconError(true)}
+                  className="w-full h-full object-cover"
                 />
               ) : (
                 <Store className="w-6 h-6 text-dourado" aria-hidden="true" />
               )}
             </div>
             <div>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#F7E7C4]">
-                Área do Lojista &amp; Admin SaaS
+              <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#F7E7C4]">
+                Compras Inteligente PDV
               </p>
-              <h2 id="login-modal-title" className="font-serif text-xl font-bold leading-tight">
-                {brandName || STORE_INFO.brandName}
+              <h2 id="login-modal-title" className="font-serif text-lg font-bold leading-tight">
+                {isTenantStore ? brandName || STORE_INFO.brandName : 'Área do Lojista & Admin'}
               </h2>
             </div>
           </div>
         </div>
 
         {/* Content */}
-        <div className="p-6 space-y-4 overflow-y-auto">
+        <div className="p-5 sm:p-6 space-y-4 overflow-y-auto">
           {errorMsg && (
             <div
               role="alert"
@@ -387,11 +370,11 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                   className="bg-linho border border-[#E2D9C8] rounded-xl p-3.5 space-y-2.5"
                 >
                   <p className="text-xs font-bold text-oliva-escuro">
-                    Vincular CPF para recuperar senha
+                    Vincular CPF para recuperar e-mail e senha
                   </p>
                   <p className="text-[11px] text-[#5E635A] leading-relaxed">
-                    Salve seu CPF com segurança (criptografado) para poder recuperar sua senha pelo
-                    CPF quando precisar.
+                    Salve seu CPF com segurança para lembrar seu e-mail e recuperar sua senha caso
+                    esqueça no futuro.
                   </p>
                   <div className="flex gap-2">
                     <input
@@ -440,25 +423,12 @@ export const LoginModal: React.FC<LoginModalProps> = ({
             </div>
           ) : (
             <>
-              <div className="space-y-1.5 text-center">
-                <h3 className="font-serif text-lg font-bold text-oliva-escuro">
-                  {emailMode === 'register'
-                    ? 'Criar acesso / cadastro'
-                    : emailMode === 'reset'
-                      ? 'Recuperar senha'
-                      : 'Entre para gerenciar sua vitrine'}
-                </h3>
-                <p className="text-xs text-[#5E635A] leading-relaxed">
-                  Clientes que só querem ver peças e comprar <strong>não precisam de login</strong>.
-                </p>
-              </div>
-
               {needsEmailVerification && (
                 <div className="p-3.5 rounded-xl bg-[#FEF3C7] border border-[#F59E0B] text-[#92400E] text-xs space-y-2 leading-relaxed">
                   <p>
                     Você entrou como <strong className="break-all">{signedInEmail}</strong>, mas
                     esse e-mail ainda não foi confirmado. Clique no link enviado para sua caixa de
-                    entrada (ou entre com o botão <strong>Google</strong> para confirmar na hora).
+                    entrada (ou entre com o botão <strong>Google</strong>).
                   </p>
                   {onResendVerification && (
                     <button
@@ -476,51 +446,65 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                 </div>
               )}
 
-              {/* Selector: E-mail/CPF e Senha | Google */}
+              {/* Big Clear Top Tabs: Entrar | Criar Cadastro */}
               <div
                 className="grid grid-cols-2 gap-1.5 p-1 bg-linho border border-[#E2D9C8] rounded-xl"
                 role="tablist"
-                aria-label="Forma de acesso"
+                aria-label="Entrar ou criar cadastro"
               >
                 <button
                   type="button"
                   role="tab"
-                  aria-selected={authTab === 'email'}
+                  aria-selected={emailMode === 'login'}
                   onClick={() => {
-                    setAuthTab('email');
+                    setEmailMode('login');
                     clearMessages();
                   }}
-                  className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-                    authTab === 'email'
-                      ? 'bg-white text-oliva-escuro border border-[#E2D9C8] shadow-xs'
-                      : 'text-[#5E635A] hover:text-oliva-escuro'
-                  }`}
-                >
-                  <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Acesso / CPF</span>
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={authTab === 'google'}
-                  onClick={() => {
-                    setAuthTab('google');
-                    clearMessages();
-                  }}
-                  className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-                    authTab === 'google'
-                      ? 'bg-white text-oliva-escuro border border-[#E2D9C8] shadow-xs'
+                  className={`inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                    emailMode === 'login'
+                      ? 'bg-oliva text-white shadow-xs'
                       : 'text-[#5E635A] hover:text-oliva-escuro'
                   }`}
                 >
                   <LogIn className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Google</span>
+                  <span>Entrar</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={emailMode === 'register'}
+                  onClick={() => {
+                    setEmailMode('register');
+                    clearMessages();
+                  }}
+                  className={`inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                    emailMode === 'register'
+                      ? 'bg-oliva text-white shadow-xs'
+                      : 'text-[#5E635A] hover:text-oliva-escuro'
+                  }`}
+                >
+                  <UserPlus className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Cadastro</span>
                 </button>
               </div>
 
-              {authTab === 'email' ? (
-                <form onSubmit={(e) => void handleEmailSubmit(e)} className="space-y-3">
-                  {emailMode === 'reset' && (
+              <p className="text-[11px] text-center text-[#5E635A] leading-relaxed">
+                Clientes que só querem ver peças e comprar <strong>não precisam de login</strong>.
+              </p>
+
+              <form onSubmit={(e) => void handleFormSubmit(e)} className="space-y-3">
+                {emailMode === 'reset' && (
+                  <div className="space-y-2.5">
+                    <div className="text-center">
+                      <p className="text-sm font-bold text-oliva-escuro flex items-center justify-center gap-1.5">
+                        <KeyRound className="w-4 h-4 text-oliva" aria-hidden="true" />
+                        <span>Recuperar E-mail e Senha</span>
+                      </p>
+                      <p className="text-[11px] text-[#5E635A] mt-0.5 leading-relaxed">
+                        Esqueceu o e-mail? Digite seu <strong>CPF</strong> para ver qual e-mail
+                        usou e receber o link de nova senha.
+                      </p>
+                    </div>
                     <div className="grid grid-cols-2 gap-1.5 p-1 bg-linho border border-[#E2D9C8] rounded-xl">
                       <button
                         type="button"
@@ -534,7 +518,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                             : 'text-[#5E635A] hover:text-oliva-escuro'
                         }`}
                       >
-                        Recuperar por CPF
+                        Recuperar com CPF
                       </button>
                       <button
                         type="button"
@@ -548,278 +532,227 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                             : 'text-[#5E635A] hover:text-oliva-escuro'
                         }`}
                       >
-                        Recuperar por E-mail
+                        Por E-mail
                       </button>
                     </div>
-                  )}
+                  </div>
+                )}
 
-                  {emailMode === 'register' && (
-                    <div>
-                      <label
-                        htmlFor="login-fullname-input"
-                        className="block text-xs font-bold text-oliva-escuro mb-1"
-                      >
-                        Nome completo
-                      </label>
-                      <input
-                        id="login-fullname-input"
-                        type="text"
-                        autoComplete="name"
-                        required
-                        minLength={2}
-                        maxLength={80}
-                        value={fullNameInput}
-                        onChange={(e) => setFullNameInput(e.target.value)}
-                        placeholder="Digite seu nome completo"
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-[#D8CEBB] bg-white text-sm text-texto focus:outline-none focus:border-oliva"
-                      />
-                    </div>
-                  )}
+                {emailMode === 'login' && (
+                  <div>
+                    <label
+                      htmlFor="login-identifier-input"
+                      className="block text-xs font-bold text-oliva-escuro mb-1"
+                    >
+                      E-mail ou CPF
+                    </label>
+                    <input
+                      id="login-identifier-input"
+                      type="text"
+                      autoComplete="username"
+                      required
+                      value={loginIdentifier}
+                      onChange={(e) => handleLoginIdentifierChange(e.target.value)}
+                      placeholder="seuemail@gmail.com ou 000.000.000-00"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-[#D8CEBB] bg-white text-sm text-texto focus:outline-none focus:border-oliva"
+                    />
+                  </div>
+                )}
 
-                  {emailMode === 'login' && (
-                    <div>
-                      <label
-                        htmlFor="login-identifier-input"
-                        className="block text-xs font-bold text-oliva-escuro mb-1"
-                      >
-                        E-mail ou CPF
-                      </label>
-                      <input
-                        id="login-identifier-input"
-                        type="text"
-                        autoComplete="username"
-                        required
-                        value={loginIdentifier}
-                        onChange={(e) => handleLoginIdentifierChange(e.target.value)}
-                        placeholder="seuemail@gmail.com ou 000.000.000-00"
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-[#D8CEBB] bg-white text-sm text-texto focus:outline-none focus:border-oliva"
-                      />
-                    </div>
-                  )}
+                {(emailMode === 'register' || (emailMode === 'reset' && resetMode === 'email')) && (
+                  <div>
+                    <label
+                      htmlFor="login-email-input"
+                      className="block text-xs font-bold text-oliva-escuro mb-1"
+                    >
+                      E-mail
+                    </label>
+                    <input
+                      id="login-email-input"
+                      type="email"
+                      autoComplete="email"
+                      required
+                      value={emailInput}
+                      onChange={(e) => setEmailInput(e.target.value)}
+                      placeholder="seuemail@gmail.com"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-[#D8CEBB] bg-white text-sm text-texto focus:outline-none focus:border-oliva"
+                    />
+                  </div>
+                )}
 
-                  {(emailMode === 'register' || (emailMode === 'reset' && resetMode === 'email')) && (
-                    <div>
-                      <label
-                        htmlFor="login-email-input"
-                        className="block text-xs font-bold text-oliva-escuro mb-1"
-                      >
-                        E-mail
-                      </label>
-                      <input
-                        id="login-email-input"
-                        type="email"
-                        autoComplete="email"
-                        required
-                        value={emailInput}
-                        onChange={(e) => setEmailInput(e.target.value)}
-                        placeholder="seuemail@gmail.com"
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-[#D8CEBB] bg-white text-sm text-texto focus:outline-none focus:border-oliva"
-                      />
-                    </div>
-                  )}
-
-                  {(emailMode === 'register' || (emailMode === 'reset' && resetMode === 'cpf')) && (
-                    <div>
-                      <label
-                        htmlFor="login-cpf-input"
-                        className="block text-xs font-bold text-oliva-escuro mb-1"
-                      >
-                        CPF
-                      </label>
-                      <input
-                        id="login-cpf-input"
-                        type="text"
-                        inputMode="numeric"
-                        required
-                        maxLength={14}
-                        value={cpfInput}
-                        onChange={(e) => setCpfInput(formatCpf(e.target.value))}
-                        placeholder="000.000.000-00"
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-[#D8CEBB] bg-white text-sm text-texto focus:outline-none focus:border-oliva"
-                      />
-                      {emailMode === 'register' && (
-                        <p className="text-[11px] text-[#5E635A] mt-1">
-                          Protegido por criptografia (hash). Usado apenas para segurança e
-                          recuperação de senha.
-                        </p>
-                      )}
-                    </div>
-                  )}
-
-                  {emailMode !== 'reset' && (
-                    <div>
-                      <label
-                        htmlFor="login-password-input"
-                        className="block text-xs font-bold text-oliva-escuro mb-1"
-                      >
-                        Senha
-                      </label>
-                      <div className="relative">
-                        <input
-                          id="login-password-input"
-                          type={showPassword ? 'text' : 'password'}
-                          autoComplete={
-                            emailMode === 'register' ? 'new-password' : 'current-password'
-                          }
-                          required
-                          minLength={6}
-                          value={passwordInput}
-                          onChange={(e) => setPasswordInput(e.target.value)}
-                          placeholder={
-                            emailMode === 'register'
-                              ? 'Crie uma senha (mín. 6 caracteres)'
-                              : 'Digite sua senha'
-                          }
-                          className="w-full pl-3.5 pr-10 py-2.5 rounded-xl border border-[#D8CEBB] bg-white text-sm text-texto focus:outline-none focus:border-oliva"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowPassword((prev) => !prev)}
-                          aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#5E635A] hover:text-oliva-escuro cursor-pointer"
-                        >
-                          {showPassword ? (
-                            <EyeOff className="w-4 h-4" aria-hidden="true" />
-                          ) : (
-                            <Eye className="w-4 h-4" aria-hidden="true" />
-                          )}
-                        </button>
-                      </div>
-                    </div>
-                  )}
-
-                  {emailMode === 'register' && (
-                    <div>
-                      <label
-                        htmlFor="login-confirm-password-input"
-                        className="block text-xs font-bold text-oliva-escuro mb-1"
-                      >
-                        Confirmar senha
-                      </label>
-                      <input
-                        id="login-confirm-password-input"
-                        type={showPassword ? 'text' : 'password'}
-                        autoComplete="new-password"
-                        required
-                        minLength={6}
-                        value={confirmPasswordInput}
-                        onChange={(e) => setConfirmPasswordInput(e.target.value)}
-                        placeholder="Repita a senha criada"
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-[#D8CEBB] bg-white text-sm text-texto focus:outline-none focus:border-oliva"
-                      />
-                    </div>
-                  )}
-
-                  <button
-                    type="submit"
-                    disabled={isAuthLoading}
-                    className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-oliva text-white text-sm font-semibold hover:bg-oliva-escuro transition-colors disabled:opacity-60 cursor-pointer"
-                  >
-                    {emailMode === 'register' ? (
-                      <UserPlus className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    ) : (
-                      <LogIn className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    )}
-                    <span>
-                      {isAuthLoading
-                        ? 'Aguarde...'
-                        : emailMode === 'register'
-                          ? 'Criar acesso com CPF'
-                          : emailMode === 'reset'
-                            ? resetMode === 'cpf'
-                              ? 'Recuperar senha pelo CPF'
-                              : 'Enviar link de recuperação'
-                            : 'Entrar'}
-                    </span>
-                  </button>
-
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] pt-0.5">
-                    {emailMode === 'login' ? (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEmailMode('register');
-                            clearMessages();
-                          }}
-                          className="font-semibold text-oliva hover:underline cursor-pointer"
-                        >
-                          Criar acesso (cadastro com CPF)
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEmailMode('reset');
-                            setResetMode('cpf');
-                            clearMessages();
-                          }}
-                          className="font-semibold text-[#5E635A] hover:text-oliva-escuro hover:underline cursor-pointer"
-                        >
-                          Esqueci a senha (CPF)
-                        </button>
-                      </>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEmailMode('login');
-                          clearMessages();
-                        }}
-                        className="font-semibold text-oliva hover:underline cursor-pointer"
-                      >
-                        ← Voltar para Entrar
-                      </button>
+                {(emailMode === 'register' || (emailMode === 'reset' && resetMode === 'cpf')) && (
+                  <div>
+                    <label
+                      htmlFor="login-cpf-input"
+                      className="block text-xs font-bold text-oliva-escuro mb-1"
+                    >
+                      CPF {emailMode === 'register' ? '(para recuperar e-mail e senha)' : ''}
+                    </label>
+                    <input
+                      id="login-cpf-input"
+                      type="text"
+                      inputMode="numeric"
+                      required
+                      maxLength={14}
+                      value={cpfInput}
+                      onChange={(e) => setCpfInput(formatCpf(e.target.value))}
+                      placeholder="000.000.000-00"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-[#D8CEBB] bg-white text-sm text-texto focus:outline-none focus:border-oliva"
+                    />
+                    {emailMode === 'register' && (
+                      <p className="text-[11px] text-[#5E635A] mt-1">
+                        Obrigatório: se esquecer o e-mail ou a senha, você recupera usando o CPF.
+                      </p>
                     )}
                   </div>
-                </form>
-              ) : (
-                <div className="space-y-3">
+                )}
+
+                {emailMode !== 'reset' && (
+                  <div>
+                    <label
+                      htmlFor="login-password-input"
+                      className="block text-xs font-bold text-oliva-escuro mb-1"
+                    >
+                      Senha
+                    </label>
+                    <div className="relative">
+                      <input
+                        id="login-password-input"
+                        type={showPassword ? 'text' : 'password'}
+                        autoComplete={
+                          emailMode === 'register' ? 'new-password' : 'current-password'
+                        }
+                        required
+                        minLength={6}
+                        value={passwordInput}
+                        onChange={(e) => setPasswordInput(e.target.value)}
+                        placeholder={
+                          emailMode === 'register'
+                            ? 'Crie uma senha (mín. 6 caracteres)'
+                            : 'Digite sua senha'
+                        }
+                        className="w-full pl-3.5 pr-10 py-2.5 rounded-xl border border-[#D8CEBB] bg-white text-sm text-texto focus:outline-none focus:border-oliva"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((prev) => !prev)}
+                        aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#5E635A] hover:text-oliva-escuro cursor-pointer"
+                      >
+                        {showPassword ? (
+                          <EyeOff className="w-4 h-4" aria-hidden="true" />
+                        ) : (
+                          <Eye className="w-4 h-4" aria-hidden="true" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {emailMode === 'register' && (
+                  <div>
+                    <label
+                      htmlFor="login-confirm-password-input"
+                      className="block text-xs font-bold text-oliva-escuro mb-1"
+                    >
+                      Confirmar senha
+                    </label>
+                    <input
+                      id="login-confirm-password-input"
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      required
+                      minLength={6}
+                      value={confirmPasswordInput}
+                      onChange={(e) => setConfirmPasswordInput(e.target.value)}
+                      placeholder="Repita exatamente a mesma senha"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-[#D8CEBB] bg-white text-sm text-texto focus:outline-none focus:border-oliva"
+                    />
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={isAuthLoading}
+                  className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-oliva text-white text-sm font-semibold hover:bg-oliva-escuro transition-colors disabled:opacity-60 cursor-pointer"
+                >
+                  {emailMode === 'register' ? (
+                    <UserPlus className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <LogIn className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  )}
+                  <span>
+                    {isAuthLoading
+                      ? 'Aguarde...'
+                      : emailMode === 'register'
+                        ? 'Criar Cadastro'
+                        : emailMode === 'reset'
+                          ? resetMode === 'cpf'
+                            ? 'Recuperar com CPF'
+                            : 'Enviar link de recuperação'
+                          : 'Entrar'}
+                  </span>
+                </button>
+
+                {emailMode === 'login' ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEmailMode('reset');
+                      setResetMode('cpf');
+                      clearMessages();
+                    }}
+                    className="w-full text-center text-[11px] font-bold text-oliva hover:underline cursor-pointer pt-0.5"
+                  >
+                    Esqueci e-mail ou senha? Recuperar com CPF →
+                  </button>
+                ) : emailMode === 'reset' ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEmailMode('login');
+                      clearMessages();
+                    }}
+                    className="w-full text-center text-[11px] font-bold text-oliva hover:underline cursor-pointer pt-0.5"
+                  >
+                    ← Voltar para Entrar
+                  </button>
+                ) : null}
+              </form>
+
+              {emailMode !== 'reset' && (
+                <div className="space-y-2.5 pt-1">
+                  <div className="flex items-center gap-2 text-[11px] text-[#5E635A]">
+                    <span className="h-px flex-1 bg-[#E2D9C8]" />
+                    <span>ou</span>
+                    <span className="h-px flex-1 bg-[#E2D9C8]" />
+                  </div>
                   <button
                     type="button"
                     disabled={isAuthLoading}
                     onClick={() => void handleGoogleClick()}
-                    className="w-full inline-flex items-center justify-center gap-2.5 px-5 py-3 rounded-xl bg-oliva text-white text-sm font-semibold hover:bg-oliva-escuro transition-colors disabled:opacity-60 cursor-pointer"
+                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-[#D8CEBB] bg-white text-oliva-escuro text-xs font-bold hover:bg-linho transition-colors disabled:opacity-60 cursor-pointer"
                   >
-                    <LogIn className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    <span>
-                      {isAuthLoading ? 'Conectando com o Google...' : 'Entrar com Google'}
-                    </span>
+                    <LogIn className="w-3.5 h-3.5 text-oliva shrink-0" aria-hidden="true" />
+                    <span>{isAuthLoading ? 'Conectando...' : 'Entrar rápido com Google'}</span>
                   </button>
-                  <p className="text-[11px] text-center text-[#5E635A] leading-relaxed">
-                    Pelo Google seu e-mail já entra confirmado na hora. Depois você pode vincular
-                    seu CPF para recuperar senha quando quiser.
-                  </p>
                 </div>
               )}
 
               <div className="flex items-center gap-2 justify-center text-[11px] text-[#5E635A]">
                 <ShieldCheck className="w-3.5 h-3.5 text-oliva shrink-0" aria-hidden="true" />
-                <span>Dados protegidos em nuvem · CPF armazenado em hash seguro</span>
+                <span>CPF protegido por criptografia (hash seguro)</span>
               </div>
 
-              <div className="pt-4 border-t border-[#E2D9C8] space-y-2.5">
+              <div className="pt-3 border-t border-[#E2D9C8] space-y-2.5">
                 <div className="bg-linho border border-dourado/70 rounded-xl p-3.5 space-y-2.5">
                   <p className="text-xs font-bold text-oliva-escuro flex items-center gap-1.5">
                     <Sparkles className="w-3.5 h-3.5 text-dourado shrink-0" aria-hidden="true" />
                     <span>
                       {ownedLojaId
                         ? 'Você já tem uma loja cadastrada!'
-                        : 'Quer sua própria loja online profissional?'}
+                        : 'Quer sua própria loja online?'}
                     </span>
-                  </p>
-                  <p className="text-[11px] text-[#5E635A] leading-relaxed">
-                    {ownedLojaId ? (
-                      <>
-                        Acesse sua vitrine exclusiva{' '}
-                        <strong className="text-oliva-escuro">?loja={ownedLojaId}</strong> para
-                        gerenciar suas peças e vendas.
-                      </>
-                    ) : (
-                      <>
-                        No modo multi-loja do <strong>Compras inteligente - PDV</strong> você
-                        reserva seu próprio link e painel isolado.
-                      </>
-                    )}
                   </p>
                   {ownedLojaId && onGoToOwnedStore ? (
                     <button
@@ -847,7 +780,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                     </button>
                   ) : null}
 
-                  <div className="flex items-center justify-between gap-2 pt-1">
+                  <div className="flex items-center justify-between gap-2 pt-0.5">
                     <button
                       type="button"
                       onClick={() => {

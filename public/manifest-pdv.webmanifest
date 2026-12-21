@@ -1,0 +1,33 @@
+{
+  "id": "./compras-inteligente-pdv",
+  "name": "Compras Inteligente PDV",
+  "short_name": "Compras PDV",
+  "description": "Compras Inteligente PDV: vitrine online multi-loja, gestão de peças, medidas, cadastro e recuperação por CPF e pedidos pelo WhatsApp.",
+  "start_url": "./?app=1",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#121212",
+  "theme_color": "#121212",
+  "lang": "pt-BR",
+  "icons": [
+    {
+      "src": "./compras-pdv-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./compras-pdv-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./compras-pdv-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

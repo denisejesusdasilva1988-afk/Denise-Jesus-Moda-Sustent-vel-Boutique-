@@ -5,6 +5,7 @@ import { STORE_INFO } from '../types';
 interface NavbarProps {
   brandName: string;
   logoUrl?: string;
+  isMainStore?: boolean;
   isSignedIn?: boolean;
   isAdminMode: boolean;
   isAuthLoading: boolean;
@@ -21,6 +22,7 @@ interface NavbarProps {
 export const Navbar: React.FC<NavbarProps> = ({
   brandName,
   logoUrl,
+  isMainStore = true,
   isSignedIn = false,
   isAdminMode,
   isAuthLoading,
@@ -34,9 +36,13 @@ export const Navbar: React.FC<NavbarProps> = ({
   onClickBell,
 }) => {
   const [logoError, setLogoError] = useState(false);
-  const resolvedLogo = logoUrl || STORE_INFO.defaultLogo;
+  const appIconSrc = `${import.meta.env.BASE_URL || './'}compras-pdv-192.png`;
+  const resolvedLogo = isMainStore ? appIconSrc : logoUrl || STORE_INFO.defaultLogo;
   const isNewIcon =
-    resolvedLogo.includes('pwa-512x512.png') || resolvedLogo.includes('pwa-192x192.png');
+    isMainStore ||
+    resolvedLogo.includes('compras-pdv-') ||
+    resolvedLogo.includes('pwa-512x512.png') ||
+    resolvedLogo.includes('pwa-192x192.png');
 
   useEffect(() => {
     setLogoError(false);
