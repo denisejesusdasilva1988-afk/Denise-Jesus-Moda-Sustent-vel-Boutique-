@@ -1,5 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
+import {
+  createUserWithEmailAndPassword,
+  onAuthStateChanged,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut,
+  User,
+} from 'firebase/auth';
 import {
   addDoc,
   collection,
@@ -88,6 +97,7 @@ import {
   DEFAULT_STOREFRONT_CONFIG,
   DEFAULT_VITRINE_SLIDES,
   FilterOption,
+  isAdminEmailAddress,
   MediaItem,
   PdvConfig,
   Peca,
@@ -114,6 +124,7 @@ import {
   shrinkImageDataUrl,
   sumPartsPrice,
 } from './utils/media';
+import { hashCpf, isValidCpf, maskCpfDisplay, maskEmail } from './utils/cpf';
 import {
   applyStorefrontTheme,
   resolveStorefrontTheme,
@@ -558,6 +569,7 @@ export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [isSuperAdmin, setIsSuperAdmin] = useState(false);
   const [ownedLojaId, setOwnedLojaId] = useState<string | null>(null);
+  const [userCpfMasked, setUserCpfMasked] = useState<string | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const [isAdminMode, setIsAdminMode] = useState(false);
   const [isAuthLoading, setIsAuthLoading] = useState(false);
@@ -733,7 +745,7 @@ export default function App() {
       }
 
       const emailLower = (firebaseUser.email || '').toLowerCase();
-      const isOwnerEmail = emailLower === STORE_INFO.adminEmail.toLowerCase();
+      const isOwnerEmail = isAdminEmailAddress(emailLower);
 
       if (isOwnerEmail && !firebaseUser.emailVerified) {
         try {
@@ -749,7 +761,7 @@ export default function App() {
       } else if (isOwnerEmail && !firebaseUser.emailVerified) {
         showToast(
           'error',
-          'Sua sessão precisa estar conectada pelo Google. Toque em Gerenciar Loja e entre com o Google.',
+          'Confirme o link enviado ao seu e-mail (ou entre com o Google) para liberar o painel.',
         );
       } else {
         try {
@@ -771,6 +783,18 @@ export default function App() {
         }
       } catch {
         setOwnedLojaId(null);
+      }
+
+      try {
+        const profileSnap = await getDoc(doc(db, 'user_profiles', firebaseUser.uid));
+        if (profileSnap.exists()) {
+          const pData = profileSnap.data() as { cpfMasked?: string };
+          setUserCpfMasked(typeof pData.cpfMasked === 'string' ? pData.cpfMasked : null);
+        } else {
+          setUserCpfMasked(null);
+        }
+      } catch {
+        setUserCpfMasked(null);
       }
     });
     return () => unsubscribe();
@@ -897,8 +921,15 @@ export default function App() {
       readCacheEntry<StorefrontConfig>(`${cachePrefix}storefront`),
     ]);
 
+    const normalizeLogo = (url?: string | null) => {
+      if (!activeLojaId && (!url || url.includes('logo_denise_jesus_1796219655404.jpg'))) {
+        return STORE_INFO.defaultLogo;
+      }
+      return url || STORE_INFO.defaultLogo;
+    };
+
     if (cachedLogo?.value) {
-      setLogoUrl(cachedLogo.value);
+      setLogoUrl(normalizeLogo(cachedLogo.value));
     }
     if (cachedStorefront?.value) {
       setStorefront(mergeStorefrontWithDefaults(cachedStorefront.value));
@@ -919,7 +950,7 @@ export default function App() {
       const data = snapshot.exists() ? snapshot.data() : null;
       const resolvedLogo =
         typeof data?.logoUrl === 'string' && data.logoUrl.length > 0
-          ? data.logoUrl
+          ? normalizeLogo(data.logoUrl)
           : STORE_INFO.defaultLogo;
       const resolvedStorefront = mergeStorefrontWithDefaults(data?.storefront);
       setLogoUrl(resolvedLogo);
@@ -1172,7 +1203,9 @@ export default function App() {
     const showSoldSlides = isAdminMode && isAdmin;
     VITRINE_SLOT_IDS.forEach((slotId) => {
       const cloud = cloudSlides[slotId];
-      const fallback = DEFAULT_VITRINE_SLIDES.find((s) => s.id === slotId);
+      const fallback = !activeLojaId
+        ? DEFAULT_VITRINE_SLIDES.find((s) => s.id === slotId)
+        : undefined;
       if (cloud) {
         if (cloud.visible !== false && cloud.imageUrl && (showSoldSlides || !cloud.sold)) {
           merged.push(cloud);
@@ -1182,7 +1215,7 @@ export default function App() {
       }
     });
     return merged.sort((a, b) => a.order - b.order);
-  }, [cloudSlides, isAdminMode, isAdmin]);
+  }, [cloudSlides, isAdminMode, isAdmin, activeLojaId]);
 
   const achadinhosItems = useMemo(
     () =>
@@ -1318,61 +1351,92 @@ export default function App() {
     setIsLoginModalOpen(true);
   };
 
+  const mapAuthErrorMessage = (err: unknown): string => {
+    const code = (err as { code?: string })?.code || '';
+    const msg = err instanceof Error ? err.message : '';
+    if (code === 'auth/operation-not-allowed' || msg.includes('operation-not-allowed')) {
+      return 'O login por E-mail e Senha ainda precisa ser ativado no Firebase Console (Authentication → Sign-in method → E-mail/senha). Enquanto isso, entre pela aba Google.';
+    }
+    if (
+      code === 'auth/invalid-credential' ||
+      code === 'auth/wrong-password' ||
+      code === 'auth/user-not-found'
+    ) {
+      return 'E-mail ou senha incorretos. Se for seu primeiro acesso, toque em "Primeiro acesso? Criar senha".';
+    }
+    if (code === 'auth/email-already-in-use') {
+      return 'Este e-mail já possui uma conta cadastrada. Toque em "Voltar para Entrar" ou use "Esqueci a senha" (ou entre pela aba Google).';
+    }
+    if (code === 'auth/weak-password') {
+      return 'A senha é muito fraca. Escolha pelo menos 6 caracteres.';
+    }
+    if (code === 'auth/invalid-email') {
+      return 'Digite um endereço de e-mail válido.';
+    }
+    if (code === 'auth/too-many-requests') {
+      return 'Muitas tentativas em sequência. Aguarde alguns minutos e tente novamente.';
+    }
+    if (code === 'auth/network-request-failed') {
+      return 'Sem conexão com a internet. Verifique sua rede e tente novamente.';
+    }
+    return 'Não foi possível concluir o acesso agora. Tente novamente.';
+  };
+
+  const finalizeSignedInUser = async (signedUser: User): Promise<string | null> => {
+    await signedUser.getIdToken(true);
+    const matchesOwner = isAdminEmailAddress(signedUser.email) && signedUser.emailVerified;
+
+    let hasAdminDoc = false;
+    if (!matchesOwner && signedUser.emailVerified) {
+      try {
+        const snap = await getDoc(doc(db, 'admins', signedUser.uid));
+        hasAdminDoc = snap.exists();
+      } catch {
+        hasAdminDoc = false;
+      }
+    }
+
+    const superFlag = matchesOwner || hasAdminDoc;
+    const isTenantOwner = Boolean(
+      activeLojaId &&
+        lojaMeta &&
+        lojaMeta.ownerId === signedUser.uid &&
+        signedUser.emailVerified,
+    );
+
+    setUser(signedUser);
+    setIsSuperAdmin(superFlag);
+
+    try {
+      const ownerSnap = await getDoc(doc(db, 'loja_owners', signedUser.uid));
+      if (ownerSnap.exists()) {
+        const data = ownerSnap.data() as { lojaId?: string };
+        setOwnedLojaId(typeof data.lojaId === 'string' ? data.lojaId : null);
+      } else {
+        setOwnedLojaId(null);
+      }
+    } catch {
+      setOwnedLojaId(null);
+    }
+
+    if (superFlag || isTenantOwner) {
+      setIsAdmin(true);
+      setIsAdminMode(true);
+      setIsLoginModalOpen(false);
+      showToast('success', 'Modo Gerenciar Loja ativado!');
+      return null;
+    }
+
+    setIsAdmin(false);
+    setIsAdminMode(false);
+    return null;
+  };
+
   const handleSignInGoogleFromModal = async (): Promise<string | null> => {
     setIsAuthLoading(true);
     try {
       const cred = await signInWithPopup(auth, googleProvider);
-      const signedUser = cred.user;
-      await signedUser.getIdToken(true);
-      const matchesOwner =
-        (signedUser.email || '').toLowerCase() === STORE_INFO.adminEmail.toLowerCase() &&
-        signedUser.emailVerified;
-
-      let hasAdminDoc = false;
-      if (!matchesOwner) {
-        try {
-          const snap = await getDoc(doc(db, 'admins', signedUser.uid));
-          hasAdminDoc = snap.exists() && signedUser.emailVerified;
-        } catch {
-          hasAdminDoc = false;
-        }
-      }
-
-      const superFlag = matchesOwner || hasAdminDoc;
-      const isTenantOwner = Boolean(
-        activeLojaId &&
-          lojaMeta &&
-          lojaMeta.ownerId === signedUser.uid &&
-          signedUser.emailVerified,
-      );
-
-      setUser(signedUser);
-      setIsSuperAdmin(superFlag);
-
-      try {
-        const ownerSnap = await getDoc(doc(db, 'loja_owners', signedUser.uid));
-        if (ownerSnap.exists()) {
-          const data = ownerSnap.data() as { lojaId?: string };
-          setOwnedLojaId(typeof data.lojaId === 'string' ? data.lojaId : null);
-        } else {
-          setOwnedLojaId(null);
-        }
-      } catch {
-        setOwnedLojaId(null);
-      }
-
-      if (superFlag || isTenantOwner) {
-        setIsAdmin(true);
-        setIsAdminMode(true);
-        setIsLoginModalOpen(false);
-        showToast('success', 'Modo Gerenciar Loja ativado!');
-        return null;
-      }
-
-      // Keep signed in so new merchants can immediately create or open their own store
-      setIsAdmin(false);
-      setIsAdminMode(false);
-      return null;
+      return await finalizeSignedInUser(cred.user);
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
       if (msg.includes('popup-closed-by-user')) {
@@ -1384,14 +1448,271 @@ export default function App() {
     }
   };
 
+  const handleSignInEmailFromModal = async (
+    identifier: string,
+    password: string,
+  ): Promise<string | null> => {
+    setIsAuthLoading(true);
+    try {
+      let targetEmail = identifier.trim().toLowerCase();
+      if (!targetEmail.includes('@')) {
+        if (!isValidCpf(targetEmail)) {
+          return 'Digite um e-mail válido ou um CPF válido com 11 dígitos.';
+        }
+        const cpfHash = await hashCpf(targetEmail);
+        const lookupSnap = await getDoc(doc(db, 'cpf_lookup', cpfHash));
+        if (!lookupSnap.exists()) {
+          return 'Não encontramos uma conta com este CPF. Entre com seu e-mail ou crie seu cadastro com CPF.';
+        }
+        const foundEmail = (lookupSnap.data() as { email?: string }).email;
+        if (!foundEmail) {
+          return 'Não foi possível localizar o e-mail vinculado a este CPF.';
+        }
+        targetEmail = foundEmail.trim().toLowerCase();
+      }
+
+      const cred = await signInWithEmailAndPassword(auth, targetEmail, password);
+      if (!cred.user.emailVerified) {
+        try {
+          await cred.user.reload();
+        } catch {
+          // Ignore reload error
+        }
+      }
+      return await finalizeSignedInUser(cred.user);
+    } catch (err) {
+      return mapAuthErrorMessage(err);
+    } finally {
+      setIsAuthLoading(false);
+    }
+  };
+
+  const handleCreateEmailAccountFromModal = async (payload: {
+    fullName: string;
+    email: string;
+    cpf: string;
+    password: string;
+  }): Promise<{ error?: string; warning?: string } | null> => {
+    setIsAuthLoading(true);
+    try {
+      const cleanEmail = payload.email.trim().toLowerCase();
+      const cleanName = payload.fullName.trim().slice(0, 80);
+      if (cleanName.length < 2) {
+        return { error: 'Informe seu nome completo (mínimo 2 letras).' };
+      }
+      if (!isValidCpf(payload.cpf)) {
+        return { error: 'Digite um CPF válido com 11 dígitos.' };
+      }
+
+      const cpfHash = await hashCpf(payload.cpf);
+      const existingCpf = await getDoc(doc(db, 'cpf_lookup', cpfHash));
+      if (existingCpf.exists()) {
+        return {
+          error:
+            'Este CPF já está cadastrado. Volte para Entrar ou use "Esqueci a senha (CPF)" para recuperar seu acesso.',
+        };
+      }
+
+      const cred = await createUserWithEmailAndPassword(auth, cleanEmail, payload.password);
+      const cpfMasked = maskCpfDisplay(payload.cpf);
+      const maskedEmail = maskEmail(cleanEmail);
+
+      let profileWarning: string | undefined;
+      try {
+        const batch = writeBatch(db);
+        batch.set(doc(db, 'cpf_lookup', cpfHash), {
+          uid: cred.user.uid,
+          email: cleanEmail,
+          maskedEmail,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        batch.set(doc(db, 'user_profiles', cred.user.uid), {
+          uid: cred.user.uid,
+          fullName: cleanName,
+          email: cleanEmail,
+          cpfHash,
+          cpfMasked,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        await batch.commit();
+        setUserCpfMasked(cpfMasked);
+      } catch {
+        profileWarning =
+          'Conta criada! Confirme o e-mail enviado e, ao entrar, vincule seu CPF novamente dentro do painel de login.';
+      }
+
+      try {
+        await sendEmailVerification(cred.user);
+      } catch {
+        // User can resend from the banner if needed
+      }
+
+      await finalizeSignedInUser(cred.user);
+      return profileWarning ? { warning: profileWarning } : null;
+    } catch (err) {
+      return { error: mapAuthErrorMessage(err) };
+    } finally {
+      setIsAuthLoading(false);
+    }
+  };
+
+  const handleResetPasswordFromModal = async (email: string): Promise<string | null> => {
+    setIsAuthLoading(true);
+    try {
+      await sendPasswordResetEmail(auth, email);
+      return null;
+    } catch (err) {
+      return mapAuthErrorMessage(err);
+    } finally {
+      setIsAuthLoading(false);
+    }
+  };
+
+  const handleResetPasswordByCpfFromModal = async (
+    cpf: string,
+  ): Promise<{ error?: string; maskedEmail?: string }> => {
+    setIsAuthLoading(true);
+    try {
+      if (!isValidCpf(cpf)) {
+        return { error: 'Digite um CPF válido com 11 dígitos.' };
+      }
+      const cpfHash = await hashCpf(cpf);
+      const lookupSnap = await getDoc(doc(db, 'cpf_lookup', cpfHash));
+      if (!lookupSnap.exists()) {
+        return {
+          error:
+            'Não encontramos uma conta vinculada a este CPF. Tente recuperar pelo e-mail ou crie seu cadastro com CPF.',
+        };
+      }
+      const data = lookupSnap.data() as { email?: string; maskedEmail?: string };
+      if (!data.email) {
+        return { error: 'Não foi possível localizar o e-mail desta conta.' };
+      }
+      await sendPasswordResetEmail(auth, data.email);
+      return { maskedEmail: data.maskedEmail || maskEmail(data.email) };
+    } catch (err) {
+      return { error: mapAuthErrorMessage(err) };
+    } finally {
+      setIsAuthLoading(false);
+    }
+  };
+
+  const handleLinkCpfFromModal = async (
+    cpf: string,
+    fullName?: string,
+  ): Promise<{ error?: string; cpfMasked?: string }> => {
+    const activeUser = auth.currentUser;
+    if (!activeUser || !activeUser.email) {
+      return { error: 'Entre na sua conta primeiro para vincular o CPF.' };
+    }
+    if (!isValidCpf(cpf)) {
+      return { error: 'Digite um CPF válido com 11 dígitos.' };
+    }
+    try {
+      const cleanEmail = activeUser.email.trim().toLowerCase();
+      const cpfHash = await hashCpf(cpf);
+      const cpfMasked = maskCpfDisplay(cpf);
+      const maskedEmail = maskEmail(cleanEmail);
+
+      const lookupSnap = await getDoc(doc(db, 'cpf_lookup', cpfHash));
+      if (lookupSnap.exists()) {
+        const ownerUid = (lookupSnap.data() as { uid?: string }).uid;
+        if (ownerUid && ownerUid !== activeUser.uid) {
+          return { error: 'Este CPF já está vinculado a outra conta.' };
+        }
+      }
+
+      const profileRef = doc(db, 'user_profiles', activeUser.uid);
+      const profileSnap = await getDoc(profileRef);
+      const existingData = profileSnap.exists()
+        ? (profileSnap.data() as { fullName?: string; cpfHash?: string; createdAt?: Timestamp })
+        : null;
+
+      const safeName = (
+        fullName?.trim() ||
+        existingData?.fullName ||
+        activeUser.displayName ||
+        cleanEmail.split('@')[0]
+      ).slice(0, 80);
+
+      const batch = writeBatch(db);
+      if (existingData?.cpfHash && existingData.cpfHash !== cpfHash) {
+        batch.delete(doc(db, 'cpf_lookup', existingData.cpfHash));
+      }
+
+      const lookupRef = doc(db, 'cpf_lookup', cpfHash);
+      if (lookupSnap.exists()) {
+        batch.update(lookupRef, {
+          email: cleanEmail,
+          maskedEmail,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        batch.set(lookupRef, {
+          uid: activeUser.uid,
+          email: cleanEmail,
+          maskedEmail,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      if (profileSnap.exists() && existingData?.createdAt) {
+        batch.update(profileRef, {
+          fullName: safeName.length >= 2 ? safeName : 'Usuário',
+          cpfHash,
+          cpfMasked,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        batch.set(profileRef, {
+          uid: activeUser.uid,
+          fullName: safeName.length >= 2 ? safeName : 'Usuário',
+          email: cleanEmail,
+          cpfHash,
+          cpfMasked,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      await batch.commit();
+      setUserCpfMasked(cpfMasked);
+      return { cpfMasked };
+    } catch {
+      return { error: 'Não foi possível salvar o CPF agora. Tente novamente.' };
+    }
+  };
+
+  const handleResendVerificationFromModal = async (): Promise<string | null> => {
+    const activeUser = auth.currentUser;
+    if (!activeUser) {
+      return 'Entre novamente com seu e-mail e senha para reenviar a confirmação.';
+    }
+    try {
+      await sendEmailVerification(activeUser);
+      return null;
+    } catch (err) {
+      return mapAuthErrorMessage(err);
+    }
+  };
+
   const handleSignOut = async () => {
     await signOut(auth);
     setIsAdminMode(false);
     setIsAdmin(false);
     setIsSuperAdmin(false);
     setOwnedLojaId(null);
+    setUserCpfMasked(null);
     setPdvConfig(DEFAULT_PDV_CONFIG);
     showToast('success', 'Sessão de gerenciamento encerrada.');
+  };
+
+  const handleSignOutAndOpenLogin = async () => {
+    await handleSignOut();
+    setIsLoginModalOpen(true);
   };
 
   const notifyPdvPieceEvent = useCallback(
@@ -1606,8 +1927,7 @@ export default function App() {
     const signedUser = cred.user;
     await signedUser.getIdToken(true);
     const matchesOwner =
-      (signedUser.email || '').toLowerCase() === STORE_INFO.adminEmail.toLowerCase() &&
-      signedUser.emailVerified;
+      isAdminEmailAddress(signedUser.email) && signedUser.emailVerified;
 
     let hasAdminDoc = false;
     if (!matchesOwner) {
@@ -1640,7 +1960,7 @@ export default function App() {
     throw new Error(
       activeLojaId
         ? 'Essa conta não é a proprietária desta loja.'
-        : `Essa conta não é a administradora. Entre com ${STORE_INFO.adminEmail}.`,
+        : `Essa conta não é a administradora. Entre com ${STORE_INFO.adminEmails.join(' ou ')}.`,
     );
   };
 
@@ -1690,8 +2010,8 @@ export default function App() {
       );
     }
 
-    if (!isAdmin && claimEmail !== STORE_INFO.adminEmail.toLowerCase()) {
-      throw new Error('Entre com a conta Google da loja para salvar alterações.');
+    if (!isAdmin && !isAdminEmailAddress(claimEmail)) {
+      throw new Error('Entre com a conta administradora da loja para salvar alterações.');
     }
     if (activeLojaId && !storeAccess.isActive && !isSuperAdmin) {
       throw new Error('O plano desta loja está pendente de ativação ou vencido. Fale no WhatsApp para liberar.');
@@ -1979,7 +2299,7 @@ export default function App() {
         if (rawMsg.toLowerCase().includes('permission')) {
           const videoCount = allSavedMedia.filter((m) => m.type === 'video').length;
           throw new Error(
-            `${formatSaveErrorMessage(wrapped)} [step:${activeOp}:${activePath} · verif:${claimVerified} · adminEmail:${claimEmail === STORE_INFO.adminEmail.toLowerCase()} · cat:${safeCategory} · t:${safeTitle.length} · s:${safeSize.length} · p:${safePrice.length} · d:${safeDesc.length} · b:${safeBadge.length} · sku:${safeSku.length} · brand:${safeBrand.length} · cost:${safeBuyCost.length} · partes:${sanitizedParts.length} · inline:${inlineMedia.length} · extras:${extraMedia.length} · vid:${videoCount} · inMax:${Math.round(inlineMaxBytes / 1024)}KB · exMax:${Math.round(extraMaxBytes / 1024)}KB · total:${approxKB}KB]`,
+            `${formatSaveErrorMessage(wrapped)} [step:${activeOp}:${activePath} · verif:${claimVerified} · adminEmail:${isAdminEmailAddress(claimEmail)} · cat:${safeCategory} · t:${safeTitle.length} · s:${safeSize.length} · p:${safePrice.length} · d:${safeDesc.length} · b:${safeBadge.length} · sku:${safeSku.length} · brand:${safeBrand.length} · cost:${safeBuyCost.length} · partes:${sanitizedParts.length} · inline:${inlineMedia.length} · extras:${extraMedia.length} · vid:${videoCount} · inMax:${Math.round(inlineMaxBytes / 1024)}KB · exMax:${Math.round(extraMaxBytes / 1024)}KB · total:${approxKB}KB]`,
           );
         }
         throw wrapped;
@@ -2381,7 +2701,7 @@ export default function App() {
         const baseMsg = formatSaveErrorMessage(wrappedErr);
         const kb = Math.round(totalSize / 1024);
         throw new Error(
-          `${baseMsg} [verif:${claimVerified} · adminEmail:${claimEmail === STORE_INFO.adminEmail.toLowerCase()} · bannerImg:${Math.round(sanitized.promoBanner.imageUrl.length / 1024)}KB · total:${kb}KB]`,
+          `${baseMsg} [verif:${claimVerified} · adminEmail:${isAdminEmailAddress(claimEmail)} · bannerImg:${Math.round(sanitized.promoBanner.imageUrl.length / 1024)}KB · total:${kb}KB]`,
         );
       }
     }
@@ -3060,11 +3380,14 @@ export default function App() {
     <div className="min-h-screen bg-linho text-texto pb-24">
       <Navbar
         brandName={storefront.brandName}
+        logoUrl={logoUrl}
+        isSignedIn={Boolean(user)}
         isAdminMode={isAdminMode}
         isAuthLoading={isAuthLoading}
         bagCount={bagTotalPieces}
         isPushActive={isPushActive}
         onToggleAdmin={handleToggleAdmin}
+        onSignOut={() => void handleSignOutAndOpenLogin()}
         onOpenBag={() => setIsBagOpen(true)}
         onSelectLotes={() => handleSelectFeaturedCategory('lotes')}
         onSelectFardos={() => handleSelectFeaturedCategory('fardos')}
@@ -3822,11 +4145,19 @@ export default function App() {
         logoUrl={logoUrl}
         isAuthLoading={isAuthLoading}
         signedInEmail={user?.email}
+        emailVerified={user?.emailVerified}
+        userCpfMasked={userCpfMasked}
         isAdmin={isAdmin}
         ownedLojaId={ownedLojaId}
         isTenantStore={Boolean(activeLojaId)}
         onClose={() => setIsLoginModalOpen(false)}
         onSignInGoogle={handleSignInGoogleFromModal}
+        onSignInEmail={handleSignInEmailFromModal}
+        onCreateEmailAccount={handleCreateEmailAccountFromModal}
+        onResetPassword={handleResetPasswordFromModal}
+        onResetPasswordByCpf={handleResetPasswordByCpfFromModal}
+        onLinkCpf={handleLinkCpfFromModal}
+        onResendVerification={handleResendVerificationFromModal}
         onSignOut={handleSignOut}
         onEnterAdminPanel={() => setIsAdminMode(true)}
         onOpenInfoPage={openInfoPage}

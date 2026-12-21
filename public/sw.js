@@ -1,4 +1,4 @@
-const CACHE_NAME = 'brecho-dj-shell-v1';
+const CACHE_NAME = 'compras-inteligente-pdv-v3';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(self.skipWaiting());
@@ -17,7 +17,7 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('push', (event) => {
   let payload = {
-    title: 'Brechó D.J · Loja do 10 — Denise Jesus',
+    title: 'Compras inteligente - PDV',
     body: 'Novidades da semana e comunicados atualizados na vitrine!',
     url: './#vitrine',
   };

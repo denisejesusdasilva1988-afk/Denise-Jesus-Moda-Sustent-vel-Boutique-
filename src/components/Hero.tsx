@@ -102,21 +102,33 @@ export const Hero: React.FC<HeroProps> = ({
           <div className="lg:col-span-6 p-6 sm:p-10 lg:p-12 flex flex-col justify-between gap-6">
             <div>
               <div className="flex items-center gap-4 mb-6">
-                <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-white border border-[#E2D9C8] overflow-hidden shrink-0 flex items-center justify-center p-1">
-                  {!logoError ? (
-                    <img
-                      src={logoUrl}
-                      alt={`Logomarca ${storefront.brandName}`}
-                      referrerPolicy="no-referrer"
-                      onError={() => setLogoError(true)}
-                      className="w-full h-full object-contain rounded-xl"
-                    />
-                  ) : (
-                    <div className="w-full h-full rounded-xl bg-linho flex items-center justify-center font-serif text-2xl font-bold text-oliva">
-                      DJ
+                {(() => {
+                  const isNewIcon =
+                    logoUrl.includes('pwa-512x512.png') || logoUrl.includes('pwa-192x192.png');
+                  return (
+                    <div
+                      className={`w-20 h-20 sm:w-24 sm:h-24 rounded-2xl overflow-hidden shrink-0 flex items-center justify-center border ${
+                        isNewIcon
+                          ? 'bg-[#121212] border-dourado/80 shadow-sm'
+                          : 'bg-white border-[#E2D9C8] p-1'
+                      }`}
+                    >
+                      {!logoError ? (
+                        <img
+                          src={logoUrl}
+                          alt={`Logomarca ${storefront.brandName}`}
+                          referrerPolicy="no-referrer"
+                          onError={() => setLogoError(true)}
+                          className={`w-full h-full ${isNewIcon ? 'object-cover' : 'object-contain rounded-xl'}`}
+                        />
+                      ) : (
+                        <div className="w-full h-full rounded-xl bg-linho flex items-center justify-center font-serif text-2xl font-bold text-oliva">
+                          DJ
+                        </div>
+                      )}
                     </div>
-                  )}
-                </div>
+                  );
+                })()}
                 <div>
                   {storefront.heroEyebrow.trim() && (
                     <p className="text-xs font-semibold uppercase tracking-[0.14em] text-oliva">
@@ -234,7 +246,7 @@ export const Hero: React.FC<HeroProps> = ({
                         />
                       ) : (
                         <div className="w-full h-full flex items-center justify-center p-8 text-center bg-[#EAE2D3] text-oliva font-serif text-xl">
-                          Denise Jesus — Garimpo &amp; Brechó
+                          {brandLabel}
                         </div>
                       )}
 
@@ -256,7 +268,7 @@ export const Hero: React.FC<HeroProps> = ({
                 </div>
               ) : (
                 <div className="w-full h-full flex items-center justify-center p-8 text-center bg-[#EAE2D3] text-oliva font-serif text-xl">
-                  Denise Jesus — Garimpo &amp; Brechó
+                  {brandLabel}
                 </div>
               )}
 

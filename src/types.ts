@@ -612,9 +612,19 @@ export const STORE_INFO = {
   whatsappNumber: '5521966713263',
   whatsappDisplay: '(21) 96671-3263',
   adminEmail: 'denisejesusdasilva1988@gmail.com',
+  adminEmails: [
+    'denisejesusdasilva1988@gmail.com',
+    'denisejesus1988@gmail.com',
+  ] as readonly string[],
   publicUrl: 'https://denisejesusdasilva1988-afk.github.io/Denise-Jesus-Moda-Sustent-vel-Boutique-/',
-  defaultLogo: `${ASSET_BASE}src/assets/images/logo_denise_jesus_1796219655404.jpg`,
+  defaultLogo: `${ASSET_BASE}pwa-512x512.png`,
 };
+
+export function isAdminEmailAddress(email?: string | null): boolean {
+  if (!email) return false;
+  const normalized = email.trim().toLowerCase();
+  return STORE_INFO.adminEmails.includes(normalized);
+}
 
 export const CATEGORY_LABELS: Record<PecaCategory, string> = {
   achadinhos: 'Achadinhos Raros',

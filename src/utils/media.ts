@@ -1,4 +1,12 @@
-import { Peca, PecaMeasurements, PecaPart, SCHEMA_LIMITS, SizeStockItem, STORE_INFO } from '../types';
+import {
+  isAdminEmailAddress,
+  Peca,
+  PecaMeasurements,
+  PecaPart,
+  SCHEMA_LIMITS,
+  SizeStockItem,
+  STORE_INFO,
+} from '../types';
 
 function renderDrawableToTargetDataUrl(
   source: CanvasImageSource,
@@ -760,8 +768,7 @@ export function formatSaveErrorMessage(err: unknown): string {
   }
   if (lower.includes('permission') || lower.includes('missing or insufficient')) {
     const isAdminEmail =
-      typeof authEmail === 'string' &&
-      authEmail.trim().toLowerCase() === STORE_INFO.adminEmail.toLowerCase();
+      typeof authEmail === 'string' && isAdminEmailAddress(authEmail);
 
     if (emailVerified === false || (authEmail !== undefined && !isAdminEmail)) {
       return 'Sua sessão Google precisa ser reconectada com a conta da loja. Toque no botão abaixo para entrar com o Google sem perder suas fotos.';

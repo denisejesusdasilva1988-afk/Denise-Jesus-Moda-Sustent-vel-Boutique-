@@ -536,6 +536,93 @@
         }
       },
       "required": ["lojaId", "updatedAt"]
+    },
+    "CpfLookup": {
+      "title": "Índice de Recuperação por CPF (Hash)",
+      "description": "Mapeamento seguro por hash SHA-256 do CPF (sem CPF em texto puro) para impedir cadastros duplicados e permitir recuperação de senha via e-mail verificado.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID da conta vinculada ao CPF"
+        },
+        "email": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 120,
+          "description": "E-mail da conta para envio do link de recuperação oficial"
+        },
+        "maskedEmail": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 120,
+          "description": "E-mail mascarado exibido na confirmação (ex.: de***@gmail.com)"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data/hora de criação"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data/hora de atualização"
+        }
+      },
+      "required": ["uid", "email", "maskedEmail", "createdAt", "updatedAt"]
+    },
+    "UserProfile": {
+      "title": "Perfil Privado da Conta",
+      "description": "Dados básicos da conta autenticada com CPF mascarado e hash (nunca expõe CPF em texto puro).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID da conta"
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "description": "Nome completo cadastrado"
+        },
+        "email": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 120,
+          "description": "E-mail cadastrado"
+        },
+        "cpfHash": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$",
+          "description": "Hash SHA-256 do CPF"
+        },
+        "cpfMasked": {
+          "type": "string",
+          "minLength": 14,
+          "maxLength": 14,
+          "description": "CPF mascarado para exibição (ex.: ***.***.***-88)"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data/hora de criação"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data/hora de atualização"
+        }
+      },
+      "required": ["uid", "fullName", "email", "cpfHash", "cpfMasked", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -617,6 +704,14 @@
         "description": "Configuração pública opcional de chave Pix e links HTTPS (Stripe/Mercado Pago) para planos e pacotes de IA (sem chaves secretas)."
       },
       "description": "Leitura pública via get; criação/atualização restritas à administradora."
+    },
+    "/cpf_lookup/{cpfHash}": {
+      "schema": { "$ref": "#/entities/CpfLookup" },
+      "description": "Consulta exata por hash SHA-256 do CPF (listagem bloqueada); escrita restrita ao dono da conta."
+    },
+    "/user_profiles/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Perfil privado com CPF mascarado; leitura e escrita restritas ao próprio usuário ou Super Admin."
     }
   }
 }
