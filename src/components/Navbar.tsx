@@ -7,6 +7,7 @@ interface NavbarProps {
   logoUrl?: string;
   isMainStore?: boolean;
   isSignedIn?: boolean;
+  isAdmin?: boolean;
   isAdminMode: boolean;
   isAuthLoading: boolean;
   bagCount: number;
@@ -24,6 +25,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   logoUrl,
   isMainStore = true,
   isSignedIn = false,
+  isAdmin = false,
   isAdminMode,
   isAuthLoading,
   bagCount,
@@ -178,7 +180,13 @@ export const Navbar: React.FC<NavbarProps> = ({
               {isAuthLoading ? 'Conectando...' : isAdminMode ? 'Ver Vitrine' : 'Gerenciar Loja'}
             </span>
             <span className="sm:hidden">
-              {isAuthLoading ? '...' : isAdminMode ? 'Vitrine' : 'Entrar'}
+              {isAuthLoading
+                ? '...'
+                : isAdminMode
+                  ? 'Vitrine'
+                  : isAdmin
+                    ? 'Gerenciar'
+                    : 'Entrar'}
             </span>
           </button>
 

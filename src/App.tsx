@@ -3344,6 +3344,7 @@ export default function App() {
               setIsAdmin(true);
               setIsAdminMode(true);
             }
+            window.scrollTo({ top: 0 });
           }}
           onOpenOwnedStore={(slug) => handleGoToStore(slug)}
           onOpenCreateStore={() => setIsCreateStoreOpen(true)}
@@ -3531,6 +3532,7 @@ export default function App() {
         logoUrl={logoUrl}
         isMainStore={!activeLojaId}
         isSignedIn={Boolean(user)}
+        isAdmin={isAdmin}
         isAdminMode={isAdminMode}
         isAuthLoading={isAuthLoading}
         bagCount={bagTotalPieces}
@@ -3574,6 +3576,223 @@ export default function App() {
       )}
 
       <main>
+        {isAdminMode && isAdmin && (
+          <section
+            id="painel-loja"
+            className="max-w-[1200px] mx-auto px-4 sm:px-6 pt-4 sm:pt-6"
+          >
+            {activeLojaId && storeAccess.reason === 'trial' && (
+              <div className="mb-4 bg-[#FEF3C7] border border-[#F59E0B] text-[#92400E] rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+                <p className="font-semibold">
+                  Período de cortesia ativo: restam{' '}
+                  <strong>{storeAccess.daysLeft} dia(s)</strong> na loja{' '}
+                  <strong>{lojaMeta?.brandName || activeLojaId}</strong>.
+                </p>
+                <a
+                  href={renewalWhatsLink}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#92400E] text-white font-bold hover:opacity-90 transition-opacity"
+                >
+                  <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Ativar Plano</span>
+                </a>
+              </div>
+            )}
+
+            {/* Admin Toolbar — immediately visible at the top */}
+            <div className="mb-4 bg-linho-card border-2 border-dourado rounded-2xl p-4 shadow-sm space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-[0.12em] text-oliva">
+                    {activeLojaId ? `Gerenciar Loja (${activeLojaId})` : 'Gerenciar Minha Loja'}
+                  </p>
+                  <p className="text-[11px] text-[#666B62] mt-0.5 break-all">
+                    Conectada como {user?.email}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => openNewPecaModal('vestidos', '')}
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-oliva text-white text-xs font-bold hover:bg-oliva-escuro transition-colors cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" aria-hidden="true" />
+                    <span>Adicionar Peça</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setShareModalTarget({
+                        slug: activeLojaId,
+                        name:
+                          storefront.brandName ||
+                          lojaMeta?.brandName ||
+                          activeLojaId ||
+                          STORE_INFO.brandName,
+                        isOwnerView: true,
+                      })
+                    }
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-dourado bg-linho text-oliva-escuro text-xs font-bold hover:bg-[#EAE2D3] transition-colors cursor-pointer"
+                  >
+                    <Share2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Compartilhar Loja</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#EFE8DA]">
+                {isSuperAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => setIsSuperAdminStoresOpen(true)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-oliva-escuro text-[#F7E7C4] text-xs font-bold hover:opacity-95 transition-opacity cursor-pointer"
+                  >
+                    <ShieldCheck className="w-4 h-4" aria-hidden="true" />
+                    <span>Minhas Lojas (SaaS)</span>
+                  </button>
+                )}
+
+                {isAppGateMode && (
+                  <button
+                    type="button"
+                    onClick={() => setBypassAppGate(false)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#D8CEBB] bg-white text-oliva-escuro text-xs font-semibold hover:bg-linho transition-colors cursor-pointer"
+                  >
+                    <Store className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Início do App</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => openNewPecaModal('lotes', 'Lote')}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-linho border border-oliva text-oliva text-xs font-semibold hover:bg-[#EAE2D3] transition-colors cursor-pointer"
+                >
+                  <Package className="w-4 h-4" aria-hidden="true" />
+                  <span>Adicionar Lote</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => openNewPecaModal('fardos', 'Fardo')}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-linho border border-oliva text-oliva text-xs font-semibold hover:bg-[#EAE2D3] transition-colors cursor-pointer"
+                >
+                  <Package className="w-4 h-4" aria-hidden="true" />
+                  <span>Adicionar Fardo</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => openStorefrontEditor('banner')}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-dourado text-oliva-escuro text-xs font-bold hover:bg-[#D4B26E] transition-colors cursor-pointer"
+                >
+                  <Megaphone className="w-4 h-4" aria-hidden="true" />
+                  <span>Banner, Cores &amp; Textos</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setIsPushComposerOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-linho border border-oliva text-oliva text-xs font-semibold hover:bg-[#EAE2D3] transition-colors cursor-pointer"
+                >
+                  <BellRing className="w-4 h-4" aria-hidden="true" />
+                  <span>Push / Comunicado</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setIsAgendaModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-linho border border-oliva text-oliva text-xs font-semibold hover:bg-[#EAE2D3] transition-colors cursor-pointer"
+                >
+                  <Calendar className="w-4 h-4" aria-hidden="true" />
+                  <span>
+                    Agenda
+                    {pendingAgendamentosCount > 0 ? ` (${pendingAgendamentosCount})` : ''}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setIsVitrineManagerOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-oliva text-oliva text-xs font-semibold hover:bg-linho transition-colors cursor-pointer"
+                >
+                  <Images className="w-4 h-4" aria-hidden="true" />
+                  <span>
+                    Vitrine ({activeVitrineSlides.length}/{SCHEMA_LIMITS.VITRINE_MAX_SLIDES})
+                  </span>
+                </button>
+
+                <label className="relative inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-oliva text-oliva text-xs font-semibold hover:bg-linho transition-colors cursor-pointer">
+                  <ImagePlus className="w-4 h-4" aria-hidden="true" />
+                  <span>{isUploadingLogo ? 'Enviando...' : 'Trocar Logo'}</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleLogoUpload}
+                    disabled={isUploadingLogo}
+                    className="sr-only"
+                  />
+                </label>
+
+                <button
+                  type="button"
+                  onClick={() => void handleSyncPdvOutbound()}
+                  disabled={isSyncingOutbound}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#EAE2D3] border border-dourado text-oliva-escuro text-xs font-bold hover:bg-[#E2D9C8] transition-colors disabled:opacity-60 cursor-pointer"
+                >
+                  <ArrowDownUp
+                    className={`w-3.5 h-3.5 ${isSyncingOutbound ? 'animate-spin' : ''}`}
+                    aria-hidden="true"
+                  />
+                  <span>{isSyncingOutbound ? 'Sincronizando...' : 'Sincronizar PDV'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setIsPdvModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-oliva bg-white text-oliva text-xs font-semibold hover:bg-linho transition-colors cursor-pointer"
+                >
+                  <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>
+                    {pdvConfig.pdvToken.trim() ? 'PDV Cérebro (Ativo)' : 'Conectar PDV'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void handleRefreshFromCloud()}
+                  disabled={isRefreshingCatalog}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-oliva-escuro text-xs font-semibold hover:bg-linho transition-colors disabled:opacity-60 cursor-pointer"
+                >
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${isRefreshingCatalog ? 'animate-spin' : ''}`}
+                    aria-hidden="true"
+                  />
+                  <span>{isRefreshingCatalog ? 'Atualizando...' : 'Atualizar'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#FEE2E2] border border-[#FCA5A5] text-[#991B1B] text-xs font-semibold hover:bg-[#FECACA] transition-colors cursor-pointer"
+                >
+                  <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Sair</span>
+                </button>
+              </div>
+            </div>
+
+            <AdminStockSummary
+              items={items}
+              pdvConnected={Boolean(pdvConfig.pdvToken.trim())}
+              isSyncingPdv={isSyncingOutbound}
+              onOpenPdvConfig={() => setIsPdvModalOpen(true)}
+              onSyncPdv={() => void handleSyncPdvOutbound()}
+            />
+          </section>
+        )}
+
         <PromoBanner
           banner={storefront.promoBanner}
           isAdminMode={isAdminMode && isAdmin}
@@ -3711,207 +3930,6 @@ export default function App() {
 
         {/* Catalog Section */}
         <section id="vitrine" className="max-w-[1200px] mx-auto px-4 sm:px-6 pt-2">
-          {isAdminMode && isAdmin && activeLojaId && storeAccess.reason === 'trial' && (
-            <div className="mb-4 bg-[#FEF3C7] border border-[#F59E0B] text-[#92400E] rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
-              <p className="font-semibold">
-                Período de cortesia ativo: restam{' '}
-                <strong>{storeAccess.daysLeft} dia(s)</strong> na loja{' '}
-                <strong>{lojaMeta?.brandName || activeLojaId}</strong>.
-              </p>
-              <a
-                href={renewalWhatsLink}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#92400E] text-white font-bold hover:opacity-90 transition-opacity"
-              >
-                <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Ativar Plano</span>
-              </a>
-            </div>
-          )}
-
-          {/* Admin Toolbar */}
-          {isAdminMode && isAdmin && (
-            <div className="mb-6 bg-linho-card border border-dourado rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.12em] text-oliva">
-                  {activeLojaId ? `Painel da Loja (${activeLojaId})` : 'Painel da Administradora'}
-                </p>
-                <p className="text-xs text-[#666B62] mt-0.5">Conectada como {user?.email}</p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2.5">
-                {isSuperAdmin && (
-                  <button
-                    type="button"
-                    onClick={() => setIsSuperAdminStoresOpen(true)}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-oliva-escuro text-[#F7E7C4] text-xs font-bold hover:opacity-95 transition-opacity cursor-pointer"
-                  >
-                    <ShieldCheck className="w-4 h-4" aria-hidden="true" />
-                    <span>Minhas Lojas (SaaS)</span>
-                  </button>
-                )}
-
-                {isAppGateMode && (
-                  <button
-                    type="button"
-                    onClick={() => setBypassAppGate(false)}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#D8CEBB] bg-white text-oliva-escuro text-xs font-semibold hover:bg-linho transition-colors cursor-pointer"
-                  >
-                    <Store className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Início do App</span>
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() =>
-                    setShareModalTarget({
-                      slug: activeLojaId,
-                      name: storefront.brandName || lojaMeta?.brandName || activeLojaId || STORE_INFO.brandName,
-                      isOwnerView: true,
-                    })
-                  }
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-dourado bg-linho text-oliva-escuro text-xs font-bold hover:bg-[#EAE2D3] transition-colors cursor-pointer"
-                >
-                  <Share2 className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Compartilhar Loja</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => openNewPecaModal('vestidos', '')}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-oliva text-white text-xs font-semibold hover:bg-oliva-escuro transition-colors cursor-pointer"
-                >
-                  <Plus className="w-4 h-4" aria-hidden="true" />
-                  <span>Adicionar Peça</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => openNewPecaModal('lotes', 'Lote')}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-linho border border-oliva text-oliva text-xs font-semibold hover:bg-[#EAE2D3] transition-colors cursor-pointer"
-                >
-                  <Package className="w-4 h-4" aria-hidden="true" />
-                  <span>Adicionar Lote</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => openNewPecaModal('fardos', 'Fardo')}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-linho border border-oliva text-oliva text-xs font-semibold hover:bg-[#EAE2D3] transition-colors cursor-pointer"
-                >
-                  <Package className="w-4 h-4" aria-hidden="true" />
-                  <span>Adicionar Fardo</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => openStorefrontEditor('banner')}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-dourado text-oliva-escuro text-xs font-bold hover:bg-[#D4B26E] transition-colors cursor-pointer"
-                >
-                  <Megaphone className="w-4 h-4" aria-hidden="true" />
-                  <span>Banner, Cores &amp; Textos</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setIsPushComposerOpen(true)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-linho border border-oliva text-oliva text-xs font-semibold hover:bg-[#EAE2D3] transition-colors cursor-pointer"
-                >
-                  <BellRing className="w-4 h-4" aria-hidden="true" />
-                  <span>Enviar Push / Comunicado</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setIsAgendaModalOpen(true)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-linho border border-oliva text-oliva text-xs font-semibold hover:bg-[#EAE2D3] transition-colors cursor-pointer"
-                >
-                  <Calendar className="w-4 h-4" aria-hidden="true" />
-                  <span>
-                    Agenda da Loja
-                    {pendingAgendamentosCount > 0 ? ` (${pendingAgendamentosCount})` : ''}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setIsVitrineManagerOpen(true)}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-oliva text-oliva text-xs font-semibold hover:bg-linho transition-colors cursor-pointer"
-                >
-                  <Images className="w-4 h-4" aria-hidden="true" />
-                  <span>
-                    Fotos da Vitrine ({activeVitrineSlides.length}/
-                    {SCHEMA_LIMITS.VITRINE_MAX_SLIDES})
-                  </span>
-                </button>
-
-                <label className="relative inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-oliva text-oliva text-xs font-semibold hover:bg-linho transition-colors cursor-pointer">
-                  <ImagePlus className="w-4 h-4" aria-hidden="true" />
-                  <span>{isUploadingLogo ? 'Enviando logo...' : 'Trocar Logo'}</span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={handleLogoUpload}
-                    disabled={isUploadingLogo}
-                    className="sr-only"
-                  />
-                </label>
-
-                <button
-                  type="button"
-                  onClick={() => void handleSyncPdvOutbound()}
-                  disabled={isSyncingOutbound}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#EAE2D3] border border-dourado text-oliva-escuro text-xs font-bold hover:bg-[#E2D9C8] transition-colors disabled:opacity-60 cursor-pointer"
-                >
-                  <ArrowDownUp
-                    className={`w-3.5 h-3.5 ${isSyncingOutbound ? 'animate-spin' : ''}`}
-                    aria-hidden="true"
-                  />
-                  <span>
-                    {isSyncingOutbound
-                      ? 'Sincronizando PDV...'
-                      : 'Sincronizar Baixas da Loja Física'}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setIsPdvModalOpen(true)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-oliva bg-white text-oliva text-xs font-semibold hover:bg-linho transition-colors cursor-pointer"
-                >
-                  <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>
-                    {pdvConfig.pdvToken.trim() ? 'PDV Cérebro (Ativo)' : 'Configurar Token PDV'}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => void handleRefreshFromCloud()}
-                  disabled={isRefreshingCatalog}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-oliva-escuro text-xs font-semibold hover:bg-linho transition-colors disabled:opacity-60 cursor-pointer"
-                >
-                  <RefreshCw
-                    className={`w-3.5 h-3.5 ${isRefreshingCatalog ? 'animate-spin' : ''}`}
-                    aria-hidden="true"
-                  />
-                  <span>{isRefreshingCatalog ? 'Atualizando...' : 'Atualizar'}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleSignOut}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#EAE2D3] text-oliva-escuro text-xs font-semibold hover:bg-[#E2D9C8] transition-colors cursor-pointer"
-                >
-                  <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Sair</span>
-                </button>
-              </div>
-            </div>
-          )}
-
-          {isAdminMode && isAdmin && <AdminStockSummary items={items} />}
-
           {quotaExceeded && (
             <div
               role="status"
