@@ -126,8 +126,14 @@ export const PdvIntegrationModal: React.FC<PdvIntegrationModalProps> = ({
     if (draft.pdvToken !== config.pdvToken || draft.storeId !== config.storeId) {
       try {
         await onSaveConfig(draft);
-      } catch {
-        // Proceed with draft even if save had an issue
+        setLocalSuccess('Token salvo! Buscando baixas no PDV...');
+      } catch (err) {
+        setLocalError(
+          err instanceof Error
+            ? `Não foi possível salvar o token: ${err.message}`
+            : 'Não foi possível salvar o token antes de sincronizar.',
+        );
+        return;
       }
     }
     await onSyncOutbound(draft);
@@ -145,8 +151,14 @@ export const PdvIntegrationModal: React.FC<PdvIntegrationModalProps> = ({
     if (draft.pdvToken !== config.pdvToken || draft.storeId !== config.storeId) {
       try {
         await onSaveConfig(draft);
-      } catch {
-        // Proceed with draft
+        setLocalSuccess('Token salvo! Enviando catálogo para o PDV...');
+      } catch (err) {
+        setLocalError(
+          err instanceof Error
+            ? `Não foi possível salvar o token: ${err.message}`
+            : 'Não foi possível salvar o token antes de enviar.',
+        );
+        return;
       }
     }
     await onPushCatalog(draft);
@@ -194,15 +206,43 @@ export const PdvIntegrationModal: React.FC<PdvIntegrationModalProps> = ({
             <div className="space-y-1">
               <p className="font-bold">
                 {hasSavedToken
-                  ? 'Webhook ativo para cadastrar e dar baixa!'
-                  : 'Falta colar o Token gerado no Calculadora Cérebro PDV'}
+                  ? 'Token salvo! Webhook ativo para cadastrar e dar baixa.'
+                  : 'Falta colar e salvar o Token do Calculadora Cérebro PDV'}
               </p>
               <p className="leading-relaxed opacity-90">
-                No app PDV, toque em <strong>Gerar Token Seguro</strong>, copie o{' '}
-                <strong>X-Brecho-Token</strong> e cole abaixo para conectar.
+                {hasSavedToken
+                  ? `Token final: ...${config.pdvToken.trim().slice(-6)} · Agora toque em Sincronizar ou Enviar Catálogo abaixo.`
+                  : 'Cole o X-Brecho-Token no campo abaixo e toque em Salvar Token e Configurações.'}
               </p>
             </div>
           </div>
+
+          {localError && (
+            <div
+              role="alert"
+              className="p-3 rounded-xl bg-[#FEE2E2] border border-[#FCA5A5] text-[#991B1B] text-xs font-semibold leading-relaxed"
+            >
+              {localError}
+            </div>
+          )}
+
+          {localSuccess && (
+            <div
+              role="status"
+              className="p-3 rounded-xl bg-[#DCFCE7] border border-[#22C55E] text-[#166534] text-xs font-semibold leading-relaxed"
+            >
+              {localSuccess}
+            </div>
+          )}
+
+          {lastSyncSummary && (
+            <div
+              role="status"
+              className="p-3 rounded-xl bg-white border border-dourado text-oliva-escuro text-xs font-semibold leading-relaxed"
+            >
+              {lastSyncSummary}
+            </div>
+          )}
 
           <form id="pdv-config-form" onSubmit={handleSave} className="space-y-3.5">
             <div>
@@ -376,21 +416,6 @@ export const PdvIntegrationModal: React.FC<PdvIntegrationModalProps> = ({
             </p>
           </div>
 
-          {localError && (
-            <div className="p-3 rounded-xl bg-[#FEE2E2] border border-[#FCA5A5] text-[#991B1B] text-xs font-medium">
-              {localError}
-            </div>
-          )}
-
-          {localSuccess && (
-            <div className="p-3 rounded-xl bg-[#DCFCE7] border border-[#22C55E] text-[#166534] text-xs font-medium">
-              {localSuccess}
-            </div>
-          )}
-
-          {lastSyncSummary && (
-            <p className="text-[11px] text-[#666B62] text-center">{lastSyncSummary}</p>
-          )}
         </div>
       </div>
     </div>

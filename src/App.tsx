@@ -1782,6 +1782,7 @@ export default function App() {
         updatedAt: serverTimestamp(),
       });
       setPdvConfig(nextConfig);
+      showToast('success', 'Token e configurações do PDV salvos!');
     } catch (err) {
       try {
         handleFirestoreError(err, OperationType.WRITE, `${basePath}config/pdv`);
@@ -3302,7 +3303,7 @@ export default function App() {
     return (
       <>
         {feedback && (
-          <div className="fixed top-4 right-4 z-[60] max-w-sm">
+          <div className="fixed top-4 right-4 z-[70] max-w-sm">
             <div
               role="status"
               className={`flex items-start gap-3 px-4 py-3 rounded-xl border text-xs font-semibold shadow-md ${
@@ -3556,7 +3557,7 @@ export default function App() {
       />
 
       {feedback && (
-        <div className="fixed top-20 right-4 z-50 max-w-sm">
+        <div className="fixed top-20 right-4 z-[70] max-w-sm">
           <div
             role="status"
             className={`flex items-start gap-3 px-4 py-3 rounded-xl border text-xs font-semibold shadow-sm ${
