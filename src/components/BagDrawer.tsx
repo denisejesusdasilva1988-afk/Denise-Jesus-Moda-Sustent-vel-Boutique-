@@ -1,7 +1,31 @@
 import React, { useState } from 'react';
-import { Gift, Image as ImageIcon, MessageCircle, Trash2, X } from 'lucide-react';
+import {
+  Gift,
+  Image as ImageIcon,
+  Loader2,
+  MessageCircle,
+  Trash2,
+  Truck,
+  X,
+} from 'lucide-react';
 import { Peca, PecaPart, STORE_INFO } from '../types';
-import { buildPecaShareUrl, buildWhatsAppLink, shareImagesWithText } from '../utils/media';
+import {
+  buildPecaShareUrl,
+  buildWhatsAppLink,
+  combineBagPackageDimensions,
+  formatKgLabel,
+  formatPackageDimensionsLabel,
+  formatWeightDisplay,
+  PackageDimensions,
+  shareImagesWithText,
+} from '../utils/media';
+import {
+  calculateSuperFrete,
+  formatBrlCurrency,
+  formatCep,
+  normalizeCepDigits,
+  ShippingQuote,
+} from '../utils/shipping';
 
 export interface ResolvedBagItem {
   peca: Peca;
@@ -11,6 +35,8 @@ export interface ResolvedBagItem {
   displaySize: string;
   displayPrice: string;
   pieceCount: number;
+  weightKg: number;
+  packageDims?: PackageDimensions;
 }
 
 interface BagDrawerProps {
@@ -18,6 +44,10 @@ interface BagDrawerProps {
   items: ResolvedBagItem[];
   whatsappNumber?: string;
   storeName?: string;
+  showShippingCalculator?: boolean;
+  isFlagship?: boolean;
+  originCep?: string;
+  proxyUrl?: string;
   onClose: () => void;
   onRemoveItem: (pecaId: string) => void;
   onClearBag: () => void;
@@ -29,18 +59,36 @@ export const BagDrawer: React.FC<BagDrawerProps> = ({
   items,
   whatsappNumber = STORE_INFO.whatsappNumber,
   storeName,
+  showShippingCalculator = true,
+  isFlagship = true,
+  originCep,
+  proxyUrl,
   onClose,
   onRemoveItem,
   onClearBag,
   onShareFeedback,
 }) => {
   const [isSharingPhotos, setIsSharingPhotos] = useState(false);
+  const [cepInput, setCepInput] = useState('');
+  const [isCalcShipping, setIsCalcShipping] = useState(false);
+  const [shippingQuotes, setShippingQuotes] = useState<ShippingQuote[]>([]);
+  const [selectedQuoteId, setSelectedQuoteId] = useState<string | null>(null);
+  const [shippingError, setShippingError] = useState<string | null>(null);
+  const [quotedCep, setQuotedCep] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
   const totalPieces = items.reduce((acc, entry) => acc + entry.pieceCount, 0);
+  const totalWeightKg = Number(
+    items.reduce((acc, entry) => acc + entry.weightKg, 0).toFixed(2),
+  );
+  const bagPackageDims = combineBagPackageDimensions(items);
+  const bagDimsLabel = formatPackageDimensionsLabel(bagPackageDims);
   const remainingForGift = Math.max(0, 4 - totalPieces);
   const giftEarned = totalPieces >= 4;
+
+  const selectedQuote =
+    shippingQuotes.find((q) => q.id === selectedQuoteId) || null;
 
   const lines = items
     .map((entry, idx) => {
@@ -48,6 +96,13 @@ export const BagDrawer: React.FC<BagDrawerProps> = ({
       const itemDescTxt = entry.peca.desc?.trim()
         ? `\n   Descrição: ${entry.peca.desc.trim()}`
         : '';
+      const itemWeightLabel =
+        !entry.isSet || entry.isFullSet ? formatWeightDisplay(entry.peca.measurements?.peso) : null;
+      const itemDimsLabel =
+        !entry.isSet || entry.isFullSet ? formatPackageDimensionsLabel(entry.packageDims) : null;
+      const itemWeightTxt = `${itemWeightLabel ? ` · Peso: ${itemWeightLabel}` : ''}${
+        itemDimsLabel ? ` · Pacote: ${itemDimsLabel}` : ''
+      }`;
 
       if (entry.isSet) {
         const partsDetail = entry.selectedParts
@@ -59,13 +114,24 @@ export const BagDrawer: React.FC<BagDrawerProps> = ({
           .join('\n');
 
         if (entry.isFullSet) {
-          return `${idx + 1}. CONJUNTO COMPLETO: *${entry.peca.title}* (${entry.displaySize}) — ${entry.displayPrice}${itemDescTxt}\n${partsDetail}\n   Foto: ${pieceUrl}`;
+          return `${idx + 1}. CONJUNTO COMPLETO: *${entry.peca.title}* (${entry.displaySize}) — ${entry.displayPrice}${itemWeightTxt}${itemDescTxt}\n${partsDetail}\n   Foto: ${pieceUrl}`;
         }
         return `${idx + 1}. PARTES DO CONJUNTO *${entry.peca.title}* (${entry.displayPrice}):${itemDescTxt}\n${partsDetail}\n   Foto: ${pieceUrl}`;
       }
-      return `${idx + 1}. *${entry.peca.title}* (${entry.displaySize}) — ${entry.displayPrice}${itemDescTxt}\n   Foto: ${pieceUrl}`;
+      return `${idx + 1}. *${entry.peca.title}* (${entry.displaySize}) — ${entry.displayPrice}${itemWeightTxt}${itemDescTxt}\n   Foto: ${pieceUrl}`;
     })
     .join('\n');
+
+  const shippingLine =
+    selectedQuote && quotedCep
+      ? `\n\nFrete estimado (SuperFrete) para CEP ${formatCep(quotedCep)}: *${selectedQuote.company} - ${selectedQuote.name}* — ${formatBrlCurrency(selectedQuote.price)}${
+          selectedQuote.deliveryTime
+            ? ` (até ${selectedQuote.deliveryTime} dia${selectedQuote.deliveryTime === 1 ? '' : 's'} úteis)`
+            : ''
+        }`
+      : quotedCep
+        ? `\n\nCEP para entrega: ${formatCep(quotedCep)}`
+        : '';
 
   const brandLabel = (storeName || STORE_INFO.brandName).trim();
   const greeting = brandLabel.toLowerCase().includes('denise')
@@ -73,10 +139,56 @@ export const BagDrawer: React.FC<BagDrawerProps> = ({
     : `Olá! Vim pela vitrine da *${brandLabel}*.`;
 
   const message = giftEarned
-    ? `${greeting} Separei ${totalPieces} peças na vitrine (com direito ao Kit 4 Peças = Leve 1 de Brinde!):\n\n${lines}\n\nAinda estão disponíveis?`
-    : `${greeting} Gostaria de reservar estas peças da vitrine:\n\n${lines}\n\nAinda estão disponíveis?`;
+    ? `${greeting} Separei ${totalPieces} peças na vitrine (com direito ao Kit 4 Peças = Leve 1 de Brinde!):\n\n${lines}${shippingLine}\n\nAinda estão disponíveis?`
+    : `${greeting} Gostaria de reservar estas peças da vitrine:\n\n${lines}${shippingLine}\n\nAinda estão disponíveis?`;
 
   const waLink = buildWhatsAppLink(whatsappNumber, message);
+
+  const handleCalculateShipping = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setShippingError(null);
+    const digits = normalizeCepDigits(cepInput);
+    if (!/^\d{8}$/.test(digits)) {
+      setShippingError('Digite um CEP válido com 8 números.');
+      return;
+    }
+
+    setIsCalcShipping(true);
+    setShippingQuotes([]);
+    setSelectedQuoteId(null);
+    setQuotedCep(digits);
+    try {
+      const result = await calculateSuperFrete({
+        cepDestino: digits,
+        pieceCount: Math.max(1, totalPieces),
+        weightKg: totalPieces > 0 ? totalWeightKg : undefined,
+        lengthCm: totalPieces > 0 ? bagPackageDims.length : undefined,
+        widthCm: totalPieces > 0 ? bagPackageDims.width : undefined,
+        heightCm: totalPieces > 0 ? bagPackageDims.height : undefined,
+        originCep,
+        proxyUrl,
+        isFlagship,
+      });
+      if (!result.ok) {
+        setShippingError(
+          result.message ||
+            'Não foi possível calcular o frete agora. Confirme pelo WhatsApp.',
+        );
+        return;
+      }
+      if (result.quotes.length === 0) {
+        setShippingError(
+          result.message ||
+            'Nenhuma transportadora disponível para este CEP. Confirme o frete no WhatsApp.',
+        );
+        return;
+      }
+      setShippingQuotes(result.quotes);
+      setSelectedQuoteId(result.quotes[0].id);
+    } finally {
+      setIsCalcShipping(false);
+    }
+  };
 
   const handleShareBagPhotos = async () => {
     if (isSharingPhotos || items.length === 0) return;
@@ -133,7 +245,7 @@ export const BagDrawer: React.FC<BagDrawerProps> = ({
         </div>
 
         {/* Promo progress */}
-        <div className="my-4 p-3.5 rounded-xl bg-[#FBF5F6] border border-[#F4D0D6] flex items-start gap-2.5 text-xs text-oliva-escuro">
+        <div className="my-3.5 p-3 rounded-xl bg-[#FBF5F6] border border-[#F4D0D6] flex items-start gap-2.5 text-xs text-oliva-escuro">
           <Gift className="w-4 h-4 text-oliva shrink-0 mt-0.5" aria-hidden="true" />
           <div>
             {giftEarned ? (
@@ -153,8 +265,9 @@ export const BagDrawer: React.FC<BagDrawerProps> = ({
         {/* Items */}
         <div className="flex-1 overflow-y-auto space-y-3 pr-1">
           {items.length === 0 ? (
-            <div className="text-center py-12 text-sm text-[#666B62]">
-              Sua sacola está vazia. Escolha suas peças na vitrine para montar seu pedido.
+            <div className="text-center py-6 text-sm text-[#666B62]">
+              Sua sacola está vazia. Escolha suas peças na vitrine para montar seu pedido — ou já
+              simule o frete abaixo.
             </div>
           ) : (
             items.map((entry) => {
@@ -180,6 +293,9 @@ export const BagDrawer: React.FC<BagDrawerProps> = ({
                       <span className="font-semibold text-oliva tabular-nums">
                         {entry.displayPrice}
                       </span>
+                      {(!entry.isSet || entry.isFullSet) && formatWeightDisplay(entry.peca.measurements?.peso)
+                        ? ` · ${formatWeightDisplay(entry.peca.measurements?.peso)}`
+                        : ''}
                     </p>
                     {entry.isSet && (
                       <p className="text-[11px] text-oliva mt-1 leading-snug">
@@ -207,6 +323,91 @@ export const BagDrawer: React.FC<BagDrawerProps> = ({
                 </div>
               );
             })
+          )}
+
+          {/* SuperFrete Calculator (always visible in Minha Sacola) */}
+          {showShippingCalculator && (
+            <div className="p-3.5 rounded-xl bg-white border border-dourado space-y-2.5">
+            <p className="text-xs font-bold text-oliva-escuro flex items-center gap-1.5">
+              <Truck className="w-4 h-4 text-oliva" aria-hidden="true" />
+              <span>Calcular frete (SuperFrete)</span>
+            </p>
+            <p className="text-[11px] text-[#666B62]">
+              {totalPieces > 0
+                ? `Cálculo para ${totalPieces} ${totalPieces === 1 ? 'item' : 'itens'} · peso aprox. ${formatKgLabel(totalWeightKg)}${bagDimsLabel ? ` · pacote ${bagDimsLabel}` : ''}${originCep ? ` saindo de ${formatCep(originCep)}` : ''}.`
+                : `Simulação rápida para 1 peça (350 g)${originCep ? ` saindo de ${formatCep(originCep)}` : ''}.`}
+            </p>
+            <form onSubmit={(e) => void handleCalculateShipping(e)} className="flex gap-2">
+              <input
+                type="text"
+                inputMode="numeric"
+                value={cepInput}
+                onChange={(e) => setCepInput(formatCep(e.target.value))}
+                placeholder="00000-000"
+                maxLength={9}
+                aria-label="Digite seu CEP para calcular frete"
+                className="flex-1 min-w-0 px-3 py-2 rounded-lg border border-[#D8CEBB] bg-linho text-xs text-texto focus:outline-none focus:border-oliva"
+              />
+              <button
+                type="submit"
+                disabled={isCalcShipping}
+                className="px-3.5 py-2 rounded-lg bg-oliva text-white text-xs font-bold hover:bg-oliva-escuro transition-colors disabled:opacity-60 cursor-pointer shrink-0 inline-flex items-center gap-1.5"
+              >
+                {isCalcShipping ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                    <span>Buscando</span>
+                  </>
+                ) : (
+                  <span>Calcular</span>
+                )}
+              </button>
+            </form>
+
+            {shippingError && (
+              <p className="text-[11px] text-[#92400E] bg-[#FEF3C7] border border-[#FCD34D] rounded-lg px-2.5 py-2 leading-relaxed">
+                {shippingError}
+              </p>
+            )}
+
+            {shippingQuotes.length > 0 && (
+              <div className="space-y-1.5">
+                {shippingQuotes.map((quote) => {
+                  const isSelected = quote.id === selectedQuoteId;
+                  return (
+                    <button
+                      key={quote.id}
+                      type="button"
+                      onClick={() => setSelectedQuoteId(quote.id)}
+                      className={`w-full text-left px-3 py-2 rounded-lg border text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                        isSelected
+                          ? 'bg-linho border-2 border-oliva text-oliva-escuro font-semibold'
+                          : 'bg-linho/50 border-[#E2D9C8] text-[#5E635A] hover:border-oliva/50'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate font-semibold text-oliva-escuro">
+                          {quote.company} · {quote.name}
+                        </p>
+                        {quote.deliveryTime && (
+                          <p className="text-[11px] text-[#666B62]">
+                            Até {quote.deliveryTime}{' '}
+                            {quote.deliveryTime === 1 ? 'dia útil' : 'dias úteis'}
+                          </p>
+                        )}
+                      </div>
+                      <span className="font-bold text-oliva tabular-nums shrink-0">
+                        {formatBrlCurrency(quote.price)}
+                      </span>
+                    </button>
+                  );
+                })}
+                <p className="text-[10px] text-[#666B62] leading-snug">
+                  O valor escolhido vai junto na mensagem do WhatsApp ao fechar o pedido.
+                </p>
+              </div>
+            )}
+            </div>
           )}
         </div>
 

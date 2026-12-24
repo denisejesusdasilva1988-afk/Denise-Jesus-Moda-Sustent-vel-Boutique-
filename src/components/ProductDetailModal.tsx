@@ -6,13 +6,16 @@ import {
   Image as ImageIcon,
   Info,
   Layers,
+  Loader2,
   MessageCircle,
   Minus,
   Pencil,
   Plus,
   RotateCcw,
   Ruler,
+  Scale,
   ShoppingBag,
+  Truck,
   X,
 } from 'lucide-react';
 import { CATEGORY_LABELS, Peca, STORE_INFO } from '../types';
@@ -20,13 +23,24 @@ import { MediaVideo } from './MediaVideo';
 import {
   buildPecaWhatsAppMessage,
   buildWhatsAppLink,
+  formatPackageDimensionsLabel,
+  formatWeightDisplay,
   getMeasurementEntries,
   getPecaAvailability,
+  getPecaPackageDimensions,
+  getPecaWeightKg,
   hasMeasurements,
   normalizeMeasurements,
   shareImagesWithText,
   sumPartsPrice,
 } from '../utils/media';
+import {
+  calculateSuperFrete,
+  formatBrlCurrency,
+  formatCep,
+  normalizeCepDigits,
+  ShippingQuote,
+} from '../utils/shipping';
 import { fetchFullPecaMedia, getPecaTotalMediaCount } from '../utils/pecaMediaStore';
 
 interface ProductDetailModalProps {
@@ -38,6 +52,10 @@ interface ProductDetailModalProps {
   storeName?: string;
   productFallbackDesc?: string;
   availabilityNote?: string;
+  showShippingCalculator?: boolean;
+  isFlagship?: boolean;
+  originCep?: string;
+  proxyUrl?: string;
   onClose: () => void;
   onSaveBagSelection: (item: Peca, selectedPartIds?: string[]) => void;
   onRemoveFromBag: (pecaId: string) => void;
@@ -56,6 +74,10 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
   storeName,
   productFallbackDesc,
   availabilityNote,
+  showShippingCalculator = true,
+  isFlagship = true,
+  originCep,
+  proxyUrl,
   onClose,
   onSaveBagSelection,
   onRemoveFromBag,
@@ -73,6 +95,12 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
   const [fullMedia, setFullMedia] = useState<Peca['media'] | null>(null);
   const [isLoadingGallery, setIsLoadingGallery] = useState(false);
   const [confirmedMeasures, setConfirmedMeasures] = useState(false);
+  const [cepInput, setCepInput] = useState('');
+  const [isCalcShipping, setIsCalcShipping] = useState(false);
+  const [shippingQuotes, setShippingQuotes] = useState<ShippingQuote[]>([]);
+  const [selectedQuoteId, setSelectedQuoteId] = useState<string | null>(null);
+  const [shippingError, setShippingError] = useState<string | null>(null);
+  const [quotedCep, setQuotedCep] = useState<string | null>(null);
 
   useEffect(() => {
     setIdx(0);
@@ -80,6 +108,10 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
     setFullMedia(null);
     setIsLoadingGallery(false);
     setConfirmedMeasures(false);
+    setShippingQuotes([]);
+    setSelectedQuoteId(null);
+    setShippingError(null);
+    setQuotedCep(null);
     if (!item) return;
 
     let cancelled = false;
@@ -171,16 +203,80 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
   const normMeasures = normalizeMeasurements(item.measurements);
   const measureEntries = getMeasurementEntries(normMeasures);
   const itemHasMeasures = hasMeasurements(normMeasures);
+  const weightDisplay = formatWeightDisplay(normMeasures.peso);
+  const isPartialSetSelected =
+    availability.isSet && buyMode === 'parts' && chosenParts.length > 0 && chosenParts.length < availability.parts.length;
+  const effectivePieceCount = isPartialSetSelected ? chosenParts.length : 1;
+  const effectiveWeight = isPartialSetSelected
+    ? { kg: Number((chosenParts.length * 0.35).toFixed(2)), isEstimated: true }
+    : getPecaWeightKg(item, 1);
+  const packageDims = isPartialSetSelected ? {} : getPecaPackageDimensions(item);
+  const packageDimsLabel = formatPackageDimensionsLabel(packageDims);
 
-  const waMessage = buildPecaWhatsAppMessage(item, {
-    mode: buyMode,
-    chosenParts,
-    selectedSize: availability.hasStockBySize ? selectedSize : undefined,
-    storeName,
-    confirmedMeasurements: confirmedMeasures,
-  });
+  const selectedQuote = shippingQuotes.find((q) => q.id === selectedQuoteId) || null;
+  const shippingSuffix =
+    selectedQuote && quotedCep
+      ? `\n\nFrete estimado (SuperFrete) para CEP ${formatCep(quotedCep)}: *${selectedQuote.company} - ${selectedQuote.name}* — ${formatBrlCurrency(selectedQuote.price)}${
+          selectedQuote.deliveryTime
+            ? ` (até ${selectedQuote.deliveryTime} dia${selectedQuote.deliveryTime === 1 ? '' : 's'} úteis)`
+            : ''
+        }`
+      : '';
+
+  const waMessage =
+    buildPecaWhatsAppMessage(item, {
+      mode: buyMode,
+      chosenParts,
+      selectedSize: availability.hasStockBySize ? selectedSize : undefined,
+      storeName,
+      confirmedMeasurements: confirmedMeasures,
+    }) + shippingSuffix;
 
   const waLink = buildWhatsAppLink(whatsappNumber, waMessage);
+
+  const handleCalculateItemShipping = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setShippingError(null);
+    const digits = normalizeCepDigits(cepInput);
+    if (!/^\d{8}$/.test(digits)) {
+      setShippingError('Digite um CEP válido com 8 números.');
+      return;
+    }
+
+    setIsCalcShipping(true);
+    setShippingQuotes([]);
+    setSelectedQuoteId(null);
+    setQuotedCep(digits);
+    try {
+      const result = await calculateSuperFrete({
+        cepDestino: digits,
+        pieceCount: effectivePieceCount,
+        weightKg: effectiveWeight.kg,
+        lengthCm: packageDims.length,
+        widthCm: packageDims.width,
+        heightCm: packageDims.height,
+        originCep,
+        proxyUrl,
+        isFlagship,
+      });
+      if (!result.ok) {
+        setShippingError(
+          result.message || 'Não foi possível calcular o frete agora. Confirme pelo WhatsApp.',
+        );
+        return;
+      }
+      if (result.quotes.length === 0) {
+        setShippingError(
+          result.message || 'Nenhuma transportadora disponível para este CEP. Confirme no WhatsApp.',
+        );
+        return;
+      }
+      setShippingQuotes(result.quotes);
+      setSelectedQuoteId(result.quotes[0].id);
+    } finally {
+      setIsCalcShipping(false);
+    }
+  };
 
   const handleSharePhoto = async () => {
     if (isSharingPhoto) return;
@@ -416,11 +512,28 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
             )}
 
             {item.desc ? (
-              <p className="text-sm text-[#666B62] leading-relaxed mb-4">{item.desc}</p>
+              <p className="text-sm text-[#666B62] leading-relaxed mb-3">{item.desc}</p>
             ) : (
-              <p className="text-sm text-[#666B62] leading-relaxed mb-4">
+              <p className="text-sm text-[#666B62] leading-relaxed mb-3">
                 {productFallbackDesc || 'Peça selecionada, higienizada e pronta para você.'}
               </p>
+            )}
+
+            {(weightDisplay || packageDimsLabel) && (
+              <div className="flex flex-wrap items-center gap-2 mb-3">
+                {weightDisplay && (
+                  <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-linho border border-[#E2D9C8] text-xs font-semibold text-oliva-escuro tabular-nums">
+                    <Scale className="w-3.5 h-3.5 text-oliva shrink-0" aria-hidden="true" />
+                    <span>Peso aproximado: {weightDisplay}</span>
+                  </div>
+                )}
+                {packageDimsLabel && (
+                  <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-linho border border-[#E2D9C8] text-xs font-semibold text-oliva-escuro tabular-nums">
+                    <Truck className="w-3.5 h-3.5 text-oliva shrink-0" aria-hidden="true" />
+                    <span>Pacote: {packageDimsLabel}</span>
+                  </div>
+                )}
+              </div>
             )}
 
             {/* Garment Measurements in cm */}
@@ -702,6 +815,90 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                   'Kit 4 Peças = Leve 1 de Brinde · Retirada em Madureira ou envio para todo Brasil.'}
               </p>
             </div>
+
+            {showShippingCalculator && !availability.isFullySold && (
+              <div className="mt-3 bg-white border border-dourado rounded-xl p-3.5 space-y-2">
+                <p className="text-xs font-bold text-oliva-escuro flex items-center gap-1.5">
+                  <Truck className="w-3.5 h-3.5 text-oliva shrink-0" aria-hidden="true" />
+                  <span>Calcular frete (SuperFrete)</span>
+                </p>
+                <p className="text-[11px] text-[#666B62]">
+                  {!effectiveWeight.isEstimated && weightDisplay
+                    ? `Calculando com peso ${weightDisplay}${packageDimsLabel ? ` · pacote ${packageDimsLabel}` : ''}${originCep ? ` saindo de ${formatCep(originCep)}` : ''}.`
+                    : `Simulação estimada (${Math.round(effectiveWeight.kg * 1000)} g)${packageDimsLabel ? ` · pacote ${packageDimsLabel}` : ''}${originCep ? ` saindo de ${formatCep(originCep)}` : ''}.`}
+                </p>
+                <form onSubmit={(e) => void handleCalculateItemShipping(e)} className="flex gap-2">
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={cepInput}
+                    onChange={(e) => setCepInput(formatCep(e.target.value))}
+                    placeholder="00000-000"
+                    maxLength={9}
+                    aria-label="Digite seu CEP para calcular o frete deste item"
+                    className="flex-1 min-w-0 px-3 py-2 rounded-lg border border-[#D8CEBB] bg-linho text-xs text-texto focus:outline-none focus:border-oliva"
+                  />
+                  <button
+                    type="submit"
+                    disabled={isCalcShipping}
+                    className="px-3.5 py-2 rounded-lg bg-oliva text-white text-xs font-bold hover:bg-oliva-escuro transition-colors disabled:opacity-60 cursor-pointer shrink-0 inline-flex items-center gap-1.5"
+                  >
+                    {isCalcShipping ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                        <span>Buscando</span>
+                      </>
+                    ) : (
+                      <span>Calcular</span>
+                    )}
+                  </button>
+                </form>
+
+                {shippingError && (
+                  <p className="text-[11px] text-[#92400E] bg-[#FEF3C7] border border-[#FCD34D] rounded-lg px-2.5 py-2 leading-relaxed">
+                    {shippingError}
+                  </p>
+                )}
+
+                {shippingQuotes.length > 0 && (
+                  <div className="space-y-1.5">
+                    {shippingQuotes.map((quote) => {
+                      const isSelected = quote.id === selectedQuoteId;
+                      return (
+                        <button
+                          key={quote.id}
+                          type="button"
+                          onClick={() => setSelectedQuoteId(quote.id)}
+                          className={`w-full text-left px-3 py-2 rounded-lg border text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                            isSelected
+                              ? 'bg-linho border-2 border-oliva text-oliva-escuro font-semibold'
+                              : 'bg-linho/50 border-[#E2D9C8] text-[#5E635A] hover:border-oliva/50'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate font-semibold text-oliva-escuro">
+                              {quote.company} · {quote.name}
+                            </p>
+                            {quote.deliveryTime && (
+                              <p className="text-[11px] text-[#666B62]">
+                                Até {quote.deliveryTime}{' '}
+                                {quote.deliveryTime === 1 ? 'dia útil' : 'dias úteis'}
+                              </p>
+                            )}
+                          </div>
+                          <span className="font-bold text-oliva tabular-nums shrink-0">
+                            {formatBrlCurrency(quote.price)}
+                          </span>
+                        </button>
+                      );
+                    })}
+                    <p className="text-[10px] text-[#666B62]">
+                      O frete escolhido vai junto na mensagem do WhatsApp.
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {!availability.isFullySold && (

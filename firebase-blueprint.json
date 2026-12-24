@@ -86,7 +86,7 @@
         },
         "measurements": {
           "type": "object",
-          "description": "Medidas opcionais da peça em centímetros (ombro, busto, cintura, quadril, comprimento, largura, perna, manga [comprimento], braco [largura/circunferência] e nota de caimento/etiqueta)"
+          "description": "Medidas opcionais da peça em centímetros (ombro, busto, cintura, quadril, comprimento, largura, perna, manga [comprimento], braco [largura/circunferência]), peso opcional (peso, em g ou kg), dimensões opcionais do pacote em cm (pacoteComp, pacoteLarg, pacoteAlt para cálculo exato do SuperFrete em peças, lotes e fardos) e nota de caimento/etiqueta"
         },
         "ownerId": {
           "type": "string",
@@ -623,6 +623,43 @@
         }
       },
       "required": ["uid", "fullName", "email", "cpfHash", "cpfMasked", "createdAt", "updatedAt"]
+    },
+    "FreteConfig": {
+      "title": "Configuração Pública de Frete da Loja",
+      "description": "Configuração de CEP de origem e URL pública HTTPS opcional do proxy SuperFrete de cada loja (sem armazenar tokens secretos no Firestore).",
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Ativa ou desativa a calculadora de frete nesta loja"
+        },
+        "originCep": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 8,
+          "pattern": "^(|[0-9]{8})$",
+          "description": "CEP de origem (somente 8 dígitos) usado no cálculo de frete da loja"
+        },
+        "proxyUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300,
+          "description": "URL HTTPS opcional do servidor/Cloudflare Worker próprio da lojista (onde fica o token secreto dela)"
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID de quem salvou a configuração"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data/hora da atualização no servidor"
+        }
+      },
+      "required": ["enabled", "originCep", "proxyUrl", "updatedBy", "updatedAt"]
     }
   },
   "firestore": {
@@ -674,9 +711,13 @@
       "schema": { "$ref": "#/entities/PecaMediaDoc" },
       "description": "Mídias extras isoladas por loja."
     },
+    "/config/frete": {
+      "schema": { "$ref": "#/entities/FreteConfig" },
+      "description": "Configuração pública de frete da loja principal (CEP de origem e URL HTTPS opcional, sem token secreto); escrita restrita à administradora."
+    },
     "/lojas/{lojaId}/config/{configId}": {
       "schema": { "$ref": "#/entities/LojaConfig" },
-      "description": "Configuração pública (/config/loja) e privada (/config/pdv) isoladas por loja."
+      "description": "Configuração pública (/config/loja, /config/frete) e privada (/config/pdv) isoladas por loja."
     },
     "/lojas/{lojaId}/vitrine/{slideId}": {
       "schema": { "$ref": "#/entities/VitrineSlide" },

@@ -45,6 +45,10 @@ export interface PecaMeasurements {
   perna?: string;
   manga?: string;
   braco?: string;
+  peso?: string;
+  pacoteComp?: string;
+  pacoteLarg?: string;
+  pacoteAlt?: string;
   nota?: string;
 }
 

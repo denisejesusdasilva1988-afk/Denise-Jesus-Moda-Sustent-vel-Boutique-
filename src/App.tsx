@@ -47,6 +47,7 @@ import {
   ShieldCheck,
   Sparkles,
   Store,
+  Truck,
   X,
 } from 'lucide-react';
 import { AdminStockSummary } from './components/AdminStockSummary';
@@ -62,7 +63,13 @@ import { InfoPagesModal, InfoPageTab } from './components/InfoPagesModal';
 import { InfoSection } from './components/InfoSection';
 import { LoginModal } from './components/LoginModal';
 import { Navbar } from './components/Navbar';
+import { FreteConfigModal } from './components/FreteConfigModal';
 import { PdvIntegrationModal } from './components/PdvIntegrationModal';
+import {
+  DEFAULT_FLAGSHIP_FRETE_CONFIG,
+  DEFAULT_PARTNER_FRETE_CONFIG,
+  FreteConfig,
+} from './utils/shipping';
 import { PecaFormModal } from './components/PecaFormModal';
 import { PlansCheckoutModal } from './components/PlansCheckoutModal';
 import { ProductCard } from './components/ProductCard';
@@ -119,9 +126,12 @@ import {
 } from './types';
 import {
   buildWhatsAppLink,
+  combineBagPackageDimensions,
   compressImageToDataUrl,
   formatSaveErrorMessage,
   getPecaAvailability,
+  getPecaPackageDimensions,
+  getPecaWeightKg,
   normalizeMeasurements,
   normalizeStockBySize,
   shrinkImageDataUrl,
@@ -659,6 +669,10 @@ export default function App() {
 
   const [pdvConfig, setPdvConfig] = useState<PdvConfig>(DEFAULT_PDV_CONFIG);
   const [isPdvModalOpen, setIsPdvModalOpen] = useState(false);
+  const [freteConfig, setFreteConfig] = useState<FreteConfig>(() =>
+    activeLojaId ? DEFAULT_PARTNER_FRETE_CONFIG : DEFAULT_FLAGSHIP_FRETE_CONFIG,
+  );
+  const [isFreteModalOpen, setIsFreteModalOpen] = useState(false);
   const [isSyncingOutbound, setIsSyncingOutbound] = useState(false);
   const [isPushingCatalog, setIsPushingCatalog] = useState(false);
   const [pdvPushProgress, setPdvPushProgress] = useState<{
@@ -878,6 +892,36 @@ export default function App() {
       cancelled = true;
     };
   }, [user, isAdmin, activeLojaId]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const fallback = activeLojaId
+      ? DEFAULT_PARTNER_FRETE_CONFIG
+      : DEFAULT_FLAGSHIP_FRETE_CONFIG;
+    setFreteConfig(fallback);
+
+    const loadFreteConfig = async () => {
+      try {
+        const snap = await getDoc(getConfigDoc(activeLojaId, 'frete'));
+        if (cancelled || !snap.exists()) return;
+        const data = snap.data() as Partial<FreteConfig>;
+        setFreteConfig({
+          enabled: typeof data.enabled === 'boolean' ? data.enabled : fallback.enabled,
+          originCep:
+            typeof data.originCep === 'string'
+              ? data.originCep.replace(/\D/g, '').slice(0, 8)
+              : fallback.originCep,
+          proxyUrl: typeof data.proxyUrl === 'string' ? data.proxyUrl.trim() : '',
+        });
+      } catch {
+        // Keep safe defaults quietly
+      }
+    };
+    void loadFreteConfig();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeLojaId]);
 
   const loadCatalog = useCallback(async (forceRefresh = false) => {
     const cached = await readCacheEntry<CachedPeca[]>(`${cachePrefix}pecas`);
@@ -1285,6 +1329,8 @@ export default function App() {
             displaySize: peca.size,
             displayPrice: peca.price,
             pieceCount: 1,
+            weightKg: getPecaWeightKg(peca, 1).kg,
+            packageDims: getPecaPackageDimensions(peca),
           };
         }
 
@@ -1302,7 +1348,7 @@ export default function App() {
           ? peca.price
           : sumPartsPrice(chosenParts) || peca.price;
 
-        return {
+        const entry: ResolvedBagItem = {
           peca,
           isSet: true,
           isFullSet,
@@ -1310,13 +1356,28 @@ export default function App() {
           displaySize: peca.size,
           displayPrice,
           pieceCount: chosenParts.length,
+          weightKg: isFullSet
+            ? getPecaWeightKg(peca, chosenParts.length).kg
+            : Number((chosenParts.length * 0.35).toFixed(2)),
+          ...(isFullSet ? { packageDims: getPecaPackageDimensions(peca) } : {}),
         };
+        return entry;
       })
       .filter((entry): entry is ResolvedBagItem => entry !== null);
   }, [items, bagSelections]);
 
   const bagTotalPieces = useMemo(
     () => bagItems.reduce((sum, entry) => sum + entry.pieceCount, 0),
+    [bagItems],
+  );
+
+  const bagTotalWeightKg = useMemo(
+    () => Number(bagItems.reduce((sum, entry) => sum + entry.weightKg, 0).toFixed(2)),
+    [bagItems],
+  );
+
+  const bagPackageDims = useMemo(
+    () => combineBagPackageDimensions(bagItems),
     [bagItems],
   );
 
@@ -1786,6 +1847,33 @@ export default function App() {
     } catch (err) {
       try {
         handleFirestoreError(err, OperationType.WRITE, `${basePath}config/pdv`);
+      } catch (wrappedErr) {
+        throw new Error(formatSaveErrorMessage(wrappedErr));
+      }
+    }
+  };
+
+  const handleSaveFreteConfig = async (nextConfig: FreteConfig) => {
+    const activeUser = auth.currentUser || user;
+    if (!activeUser || !isAdmin) {
+      throw new Error('Entre como proprietária da loja para salvar as configurações de frete.');
+    }
+    try {
+      await setDoc(getConfigDoc(activeLojaId, 'frete'), {
+        enabled: Boolean(nextConfig.enabled),
+        originCep: nextConfig.originCep.replace(/\D/g, '').slice(0, 8),
+        proxyUrl: nextConfig.proxyUrl.trim(),
+        updatedBy: activeUser.uid,
+        updatedAt: serverTimestamp(),
+      });
+      setFreteConfig({
+        enabled: Boolean(nextConfig.enabled),
+        originCep: nextConfig.originCep.replace(/\D/g, '').slice(0, 8),
+        proxyUrl: nextConfig.proxyUrl.trim(),
+      });
+    } catch (err) {
+      try {
+        handleFirestoreError(err, OperationType.WRITE, `${basePath}config/frete`);
       } catch (wrappedErr) {
         throw new Error(formatSaveErrorMessage(wrappedErr));
       }
@@ -3765,6 +3853,17 @@ export default function App() {
 
                 <button
                   type="button"
+                  onClick={() => setIsFreteModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-dourado bg-white text-oliva-escuro text-xs font-semibold hover:bg-linho transition-colors cursor-pointer"
+                >
+                  <Truck className="w-3.5 h-3.5 text-oliva" aria-hidden="true" />
+                  <span>
+                    {freteConfig.enabled ? 'Frete (SuperFrete)' : 'Configurar Frete'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => void handleRefreshFromCloud()}
                   disabled={isRefreshingCatalog}
                   className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#E2D9C8] bg-white text-oliva-escuro text-xs font-semibold hover:bg-linho transition-colors disabled:opacity-60 cursor-pointer"
@@ -4120,6 +4219,15 @@ export default function App() {
             info={storefront.infoSection}
             isAdminMode={isAdminMode && isAdmin}
             onOpenEditor={() => openStorefrontEditor('entrega')}
+            showShippingCalculator={freteConfig.enabled}
+            isFlagship={!activeLojaId}
+            originCep={freteConfig.originCep}
+            proxyUrl={freteConfig.proxyUrl}
+            bagTotalPieces={bagTotalPieces}
+            bagTotalWeightKg={bagTotalWeightKg}
+            bagPackageDims={bagPackageDims}
+            whatsappNumber={storeWa.number}
+            storeName={storefront.brandName}
           />
         </section>
       </main>
@@ -4250,6 +4358,10 @@ export default function App() {
         storeName={storefront.brandName}
         productFallbackDesc={storefront.productFallbackDesc}
         availabilityNote={storefront.availabilityNote}
+        showShippingCalculator={freteConfig.enabled}
+        isFlagship={!activeLojaId}
+        originCep={freteConfig.originCep}
+        proxyUrl={freteConfig.proxyUrl}
         onClose={handleCloseDetailModal}
         onSaveBagSelection={handleSaveBagSelection}
         onRemoveFromBag={handleRemoveFromBag}
@@ -4268,6 +4380,10 @@ export default function App() {
         items={bagItems}
         whatsappNumber={storeWa.number}
         storeName={storefront.brandName}
+        showShippingCalculator={freteConfig.enabled}
+        isFlagship={!activeLojaId}
+        originCep={freteConfig.originCep}
+        proxyUrl={freteConfig.proxyUrl}
         onClose={() => setIsBagOpen(false)}
         onRemoveItem={handleRemoveFromBag}
         onClearBag={() => setBagSelections([])}
@@ -4307,6 +4423,16 @@ export default function App() {
         onSaveConfig={handleSavePdvConfig}
         onSyncOutbound={handleSyncPdvOutbound}
         onPushCatalog={handlePushCatalogToPdv}
+      />
+
+      <FreteConfigModal
+        isOpen={isFreteModalOpen}
+        isFlagship={!activeLojaId}
+        storeName={storefront.brandName}
+        config={freteConfig}
+        onClose={() => setIsFreteModalOpen(false)}
+        onSave={handleSaveFreteConfig}
+        onToast={showToast}
       />
 
       <StorefrontEditorModal

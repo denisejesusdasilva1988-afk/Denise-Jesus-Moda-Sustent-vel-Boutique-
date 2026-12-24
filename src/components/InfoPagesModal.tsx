@@ -253,7 +253,7 @@ export const InfoPagesModal: React.FC<InfoPagesModalProps> = ({
                       Site Inteligente
                     </p>
                     <p className="text-sm font-bold text-[#F7E7C4] tabular-nums">
-                      R$ 39,90 / mês
+                      R$ 29,90 / mês
                     </p>
                     <p className="text-xs text-white/85">
                       Vitrine editável completa, medidas em cm (incluindo braço), resumo de estoque, agenda e pedidos no WhatsApp.
@@ -291,7 +291,7 @@ export const InfoPagesModal: React.FC<InfoPagesModalProps> = ({
                   </div>
                 </div>
                 <p className="text-[11px] text-[#5E635A]">
-                  * O valor de <strong>R$ 39,90/mês</strong> é referente ao uso da vitrine online. Fotos e vídeos com IA são opcionais (compra avulsa ou pacote, sem mensalidade obrigatória).
+                  * O valor de <strong>R$ 29,90/mês</strong> é referente ao uso da vitrine online. Fotos e vídeos com IA são opcionais (compra avulsa ou pacote, sem mensalidade obrigatória).
                 </p>
                 {onOpenCheckout && (
                   <button

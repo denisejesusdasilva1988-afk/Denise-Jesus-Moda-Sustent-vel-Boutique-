@@ -89,7 +89,7 @@ export function getPecaMidiaDoc(lojaId: string | null, pecaId: string, mediaId: 
     : doc(db, 'pecas', pecaId, 'midias', mediaId);
 }
 
-export function getConfigDoc(lojaId: string | null, configId: 'loja' | 'pdv') {
+export function getConfigDoc(lojaId: string | null, configId: 'loja' | 'pdv' | 'frete') {
   return lojaId ? doc(db, 'lojas', lojaId, 'config', configId) : doc(db, 'config', configId);
 }
 

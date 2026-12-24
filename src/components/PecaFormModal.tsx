@@ -8,6 +8,7 @@ import {
   Plus,
   RotateCcw,
   Ruler,
+  Scale,
   Star,
   Tag,
   Trash2,
@@ -87,6 +88,13 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
   const [brand, setBrand] = useState('');
   const [buyCost, setBuyCost] = useState('');
   const [measurements, setMeasurements] = useState<PecaMeasurements>({});
+  const [pesoValue, setPesoValue] = useState('');
+  const [pesoUnit, setPesoUnit] = useState<'g' | 'kg'>(
+    defaultCategory === 'lotes' || defaultCategory === 'fardos' ? 'kg' : 'g',
+  );
+  const [pkgLength, setPkgLength] = useState('');
+  const [pkgWidth, setPkgWidth] = useState('');
+  const [pkgHeight, setPkgHeight] = useState('');
   const [media, setMedia] = useState<MediaItem[]>([]);
   const [isSetMode, setIsSetMode] = useState(false);
   const [isStockMode, setIsStockMode] = useState(false);
@@ -122,7 +130,33 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
       setSku(editingItem.sku || '');
       setBrand(editingItem.brand || '');
       setBuyCost(editingItem.buyCost || '');
-      setMeasurements(normalizeMeasurements(editingItem.measurements));
+      const normExistingMeasures = normalizeMeasurements(editingItem.measurements);
+      setMeasurements(normExistingMeasures);
+      const rawExistingPeso = (normExistingMeasures.peso || '').trim();
+      if (rawExistingPeso) {
+        const matchPeso = rawExistingPeso.match(/^([0-9.,]+)\s*(kg|g)?/i);
+        if (matchPeso) {
+          setPesoValue(matchPeso[1]);
+          const u = (matchPeso[2] || '').toLowerCase();
+          if (u === 'kg') {
+            setPesoUnit('kg');
+          } else if (u === 'g') {
+            setPesoUnit('g');
+          } else {
+            const num = Number.parseFloat(matchPeso[1].replace(',', '.'));
+            setPesoUnit(Number.isFinite(num) && num >= 40 ? 'g' : 'kg');
+          }
+        } else {
+          setPesoValue(rawExistingPeso);
+          setPesoUnit(editingItem.category === 'lotes' || editingItem.category === 'fardos' ? 'kg' : 'g');
+        }
+      } else {
+        setPesoValue('');
+        setPesoUnit(editingItem.category === 'lotes' || editingItem.category === 'fardos' ? 'kg' : 'g');
+      }
+      setPkgLength((normExistingMeasures.pacoteComp || '').replace(/[^0-9.,]/g, ''));
+      setPkgWidth((normExistingMeasures.pacoteLarg || '').replace(/[^0-9.,]/g, ''));
+      setPkgHeight((normExistingMeasures.pacoteAlt || '').replace(/[^0-9.,]/g, ''));
       setMedia(editingItem.media || []);
       setIsSetMode(existingParts.length > 0);
       setParts(existingParts.map((p) => ({ ...p })));
@@ -140,6 +174,11 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
       setBrand('');
       setBuyCost('');
       setMeasurements({});
+      setPesoValue('');
+      setPesoUnit(defaultCategory === 'lotes' || defaultCategory === 'fardos' ? 'kg' : 'g');
+      setPkgLength('');
+      setPkgWidth('');
+      setPkgHeight('');
       setMedia([]);
       setIsSetMode(false);
       setIsStockMode(false);
@@ -640,7 +679,19 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
             ? editingItem.sold
             : false;
 
-    const finalMeasurements = normalizeMeasurements(measurements);
+    const cleanPesoNumber = pesoValue.trim().replace(/[^0-9.,]/g, '');
+    const formattedPeso = cleanPesoNumber
+      ? `${cleanPesoNumber} ${pesoUnit}`.slice(0, SCHEMA_LIMITS.MEASUREMENT_VALUE_MAX)
+      : '';
+    const cleanDim = (val: string) =>
+      val.trim().replace(/[^0-9.,]/g, '').slice(0, SCHEMA_LIMITS.MEASUREMENT_VALUE_MAX);
+    const finalMeasurements = normalizeMeasurements({
+      ...measurements,
+      peso: formattedPeso,
+      pacoteComp: cleanDim(pkgLength),
+      pacoteLarg: cleanDim(pkgWidth),
+      pacoteAlt: cleanDim(pkgHeight),
+    });
     const hasFinalMeasurements = Object.keys(finalMeasurements).length > 0;
     const prevHasMeasurements = Boolean(
       editingItem?.measurements && Object.keys(editingItem.measurements).length > 0,
@@ -1191,7 +1242,13 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
             <select
               id="peca-category"
               value={category}
-              onChange={(e) => setCategory(e.target.value as PecaCategory)}
+              onChange={(e) => {
+                const nextCat = e.target.value as PecaCategory;
+                setCategory(nextCat);
+                if (!pesoValue.trim()) {
+                  setPesoUnit(nextCat === 'lotes' || nextCat === 'fardos' ? 'kg' : 'g');
+                }
+              }}
               className="w-full px-3.5 py-2.5 rounded-xl border border-[#E2D9C8] bg-white text-sm text-texto focus:outline-none focus:border-oliva"
             >
               {SCHEMA_LIMITS.ALLOWED_CATEGORIES.map((cat) => (
@@ -1252,6 +1309,181 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
             />
           </div>
 
+          {/* Peso e dimensões opcionais para SuperFrete (Peças, Conjuntos, Lotes & Fardos) */}
+          <div className="bg-linho border border-dourado rounded-xl p-3 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label
+                htmlFor="peca-peso"
+                className="text-[11px] font-bold uppercase tracking-wide text-oliva flex items-center gap-1.5"
+              >
+                <Scale className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>Peso e pacote para SuperFrete (opcional)</span>
+              </label>
+              {(pesoValue.trim().length > 0 ||
+                pkgLength.trim().length > 0 ||
+                pkgWidth.trim().length > 0 ||
+                pkgHeight.trim().length > 0) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPesoValue('');
+                    setPkgLength('');
+                    setPkgWidth('');
+                    setPkgHeight('');
+                  }}
+                  className="text-[10px] font-semibold text-[#666B62] hover:text-[#991B1B] cursor-pointer"
+                >
+                  Limpar frete
+                </button>
+              )}
+            </div>
+            <p className="text-[11px] text-[#666B62] leading-snug">
+              Informe o peso e as medidas da caixa/envelope desta <strong>peça, conjunto, lote ou fardo</strong> para o SuperFrete calcular o valor certinho. Se deixar em branco, o cálculo usa o padrão.
+            </p>
+            <div className="flex items-center gap-2">
+              <input
+                id="peca-peso"
+                type="text"
+                inputMode="decimal"
+                maxLength={12}
+                value={pesoValue}
+                onChange={(e) => setPesoValue(e.target.value.replace(/[^0-9.,]/g, ''))}
+                placeholder={
+                  category === 'lotes' || category === 'fardos'
+                    ? 'Ex: 5 ou 12,5'
+                    : pesoUnit === 'kg'
+                      ? 'Ex: 0,8 ou 1,5'
+                      : 'Ex: 350'
+                }
+                className="flex-1 min-w-0 px-3 py-2 rounded-lg border border-[#E2D9C8] bg-white text-xs font-semibold text-texto tabular-nums focus:outline-none focus:border-oliva"
+              />
+              <div
+                role="group"
+                aria-label="Unidade de peso"
+                className="inline-flex rounded-lg border border-[#E2D9C8] bg-white p-0.5 shrink-0"
+              >
+                <button
+                  type="button"
+                  onClick={() => setPesoUnit('g')}
+                  className={`px-3 py-1.5 rounded-md text-xs font-bold transition-colors cursor-pointer ${
+                    pesoUnit === 'g'
+                      ? 'bg-oliva text-white'
+                      : 'text-oliva-escuro hover:bg-linho'
+                  }`}
+                >
+                  g
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPesoUnit('kg')}
+                  className={`px-3 py-1.5 rounded-md text-xs font-bold transition-colors cursor-pointer ${
+                    pesoUnit === 'kg'
+                      ? 'bg-oliva text-white'
+                      : 'text-oliva-escuro hover:bg-linho'
+                  }`}
+                >
+                  kg
+                </button>
+              </div>
+            </div>
+            <div className="pt-1 border-t border-[#E2D9C8]/80 space-y-1.5">
+              <p className="text-[11px] font-semibold text-oliva-escuro">
+                Dimensões do pacote / caixa em cm (opcional)
+              </p>
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <label
+                    htmlFor="peca-pkg-comp"
+                    className="block text-[10px] font-semibold text-[#666B62] mb-0.5"
+                  >
+                    Comprimento
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="peca-pkg-comp"
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={5}
+                      value={pkgLength}
+                      onChange={(e) => setPkgLength(e.target.value.replace(/[^0-9.,]/g, ''))}
+                      placeholder={category === 'lotes' || category === 'fardos' ? '40' : '25'}
+                      className="w-full pl-2.5 pr-7 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs font-semibold text-texto tabular-nums focus:outline-none focus:border-oliva"
+                    />
+                    <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] text-[#666B62] pointer-events-none">
+                      cm
+                    </span>
+                  </div>
+                </div>
+                <div>
+                  <label
+                    htmlFor="peca-pkg-larg"
+                    className="block text-[10px] font-semibold text-[#666B62] mb-0.5"
+                  >
+                    Largura
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="peca-pkg-larg"
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={5}
+                      value={pkgWidth}
+                      onChange={(e) => setPkgWidth(e.target.value.replace(/[^0-9.,]/g, ''))}
+                      placeholder={category === 'lotes' || category === 'fardos' ? '30' : '20'}
+                      className="w-full pl-2.5 pr-7 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs font-semibold text-texto tabular-nums focus:outline-none focus:border-oliva"
+                    />
+                    <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] text-[#666B62] pointer-events-none">
+                      cm
+                    </span>
+                  </div>
+                </div>
+                <div>
+                  <label
+                    htmlFor="peca-pkg-alt"
+                    className="block text-[10px] font-semibold text-[#666B62] mb-0.5"
+                  >
+                    Altura
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="peca-pkg-alt"
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={5}
+                      value={pkgHeight}
+                      onChange={(e) => setPkgHeight(e.target.value.replace(/[^0-9.,]/g, ''))}
+                      placeholder={category === 'lotes' || category === 'fardos' ? '25' : '5'}
+                      className="w-full pl-2.5 pr-7 py-1.5 rounded-lg border border-[#E2D9C8] bg-white text-xs font-semibold text-texto tabular-nums focus:outline-none focus:border-oliva"
+                    />
+                    <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] text-[#666B62] pointer-events-none">
+                      cm
+                    </span>
+                  </div>
+                </div>
+              </div>
+              {(() => {
+                const l = Number.parseFloat(pkgLength.replace(',', '.')) || 0;
+                const w = Number.parseFloat(pkgWidth.replace(',', '.')) || 0;
+                const h = Number.parseFloat(pkgHeight.replace(',', '.')) || 0;
+                const sum = Math.round(l + w + h);
+                if (l > 0 && w > 0 && h > 0 && sum > 200) {
+                  return (
+                    <p className="text-[10px] font-semibold text-[#991B1B]">
+                      A soma C + L + A ({sum} cm) passou do limite de 200 cm dos Correios/SuperFrete.
+                    </p>
+                  );
+                }
+                return (
+                  <p className="text-[10px] text-[#666B62]">
+                    {category === 'lotes' || category === 'fardos'
+                      ? 'Dica: use kg para lotes/fardos. Limite dos Correios: até 30 kg e soma C+L+A até 200 cm.'
+                      : 'Dica: blusa ~200 g · vestido ~450 g · envelope típico: 25×20×5 cm.'}
+                  </p>
+                );
+              })()}
+            </div>
+          </div>
+
           {/* Medidas da Peça em Centímetros */}
           <div className="bg-linho border border-[#E2D9C8] rounded-xl p-3 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1259,7 +1491,15 @@ export const PecaFormModal: React.FC<PecaFormModalProps> = ({
                 <Ruler className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 <span>Medidas da Peça em cm (recomendado)</span>
               </p>
-              {Object.values(measurements).some((v) => v && v.trim().length > 0) && (
+              {Object.entries(measurements).some(
+                ([k, v]) =>
+                  k !== 'peso' &&
+                  k !== 'pacoteComp' &&
+                  k !== 'pacoteLarg' &&
+                  k !== 'pacoteAlt' &&
+                  v &&
+                  v.trim().length > 0,
+              ) && (
                 <button
                   type="button"
                   onClick={() => setMeasurements({})}

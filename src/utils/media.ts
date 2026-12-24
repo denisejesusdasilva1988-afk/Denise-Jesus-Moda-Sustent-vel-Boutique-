@@ -856,7 +856,7 @@ export function normalizeStockBySize(raw: unknown): SizeStockItem[] {
 }
 
 export const MEASUREMENT_FIELDS: {
-  key: Exclude<keyof PecaMeasurements, 'nota'>;
+  key: Exclude<keyof PecaMeasurements, 'nota' | 'peso' | 'pacoteComp' | 'pacoteLarg' | 'pacoteAlt'>;
   label: string;
   placeholder: string;
 }[] = [
@@ -871,6 +871,147 @@ export const MEASUREMENT_FIELDS: {
   { key: 'braco', label: 'Braço (Largura)', placeholder: 'Ex: 42' },
 ];
 
+export function parseWeightToKg(raw?: string | null): number | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const cleaned = raw.trim().toLowerCase().replace(/\s+/g, ' ');
+  if (!cleaned) return null;
+  const match = cleaned.match(/^([0-9]+(?:[.,][0-9]+)?)\s*(kg|kilos?|quilos?|g|gr|gramas?)?$/i);
+  if (!match) return null;
+  const num = Number.parseFloat(match[1].replace(',', '.'));
+  if (!Number.isFinite(num) || num <= 0) return null;
+  const unit = (match[2] || '').toLowerCase();
+  let kg: number;
+  if (unit.startsWith('k') || unit.startsWith('q')) {
+    kg = num;
+  } else if (unit.startsWith('g')) {
+    kg = num / 1000;
+  } else {
+    // Sem unidade: números >= 40 são interpretados como gramas (ex.: 350 -> 0,35 kg)
+    kg = num >= 40 ? num / 1000 : num;
+  }
+  if (!Number.isFinite(kg) || kg <= 0 || kg > 200) return null;
+  return Number(kg.toFixed(3));
+}
+
+export function formatKgLabel(kg: number): string {
+  if (!Number.isFinite(kg) || kg <= 0) return '';
+  if (kg < 1) {
+    return `${Math.round(kg * 1000)} g`;
+  }
+  const formatted = Number(kg.toFixed(2)).toLocaleString('pt-BR', {
+    maximumFractionDigits: 2,
+  });
+  return `${formatted} kg`;
+}
+
+export function formatWeightDisplay(raw?: string | null): string | null {
+  const kg = parseWeightToKg(raw);
+  if (kg !== null) return formatKgLabel(kg);
+  const trimmed = (raw || '').trim();
+  return trimmed ? trimmed : null;
+}
+
+export function getPecaWeightKg(
+  item: Pick<Peca, 'measurements'>,
+  pieceCount = 1,
+): { kg: number; isEstimated: boolean } {
+  const parsed = parseWeightToKg(item.measurements?.peso);
+  if (parsed !== null) {
+    return { kg: parsed, isEstimated: false };
+  }
+  return {
+    kg: Number((Math.max(1, pieceCount) * 0.35).toFixed(2)),
+    isEstimated: true,
+  };
+}
+
+export function hasWeight(raw?: PecaMeasurements): boolean {
+  return Boolean(raw?.peso && raw.peso.trim().length > 0);
+}
+
+export interface PackageDimensions {
+  length?: number;
+  width?: number;
+  height?: number;
+}
+
+export function parseDimensionCm(raw?: string | null): number | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const cleaned = raw.trim().toLowerCase().replace(/\s*cm\s*$/i, '').replace(',', '.');
+  if (!cleaned) return null;
+  const num = Number.parseFloat(cleaned);
+  if (!Number.isFinite(num) || num <= 0 || num > 100) return null;
+  return Math.round(num);
+}
+
+export function getPecaPackageDimensions(
+  item: Pick<Peca, 'measurements'>,
+): PackageDimensions {
+  const length = parseDimensionCm(item.measurements?.pacoteComp) ?? undefined;
+  const width = parseDimensionCm(item.measurements?.pacoteLarg) ?? undefined;
+  const height = parseDimensionCm(item.measurements?.pacoteAlt) ?? undefined;
+  return {
+    ...(length ? { length } : {}),
+    ...(width ? { width } : {}),
+    ...(height ? { height } : {}),
+  };
+}
+
+export function hasPackageDimensions(dims?: PackageDimensions | null): boolean {
+  return Boolean(dims && (dims.length || dims.width || dims.height));
+}
+
+export function formatPackageDimensionsLabel(dims?: PackageDimensions | null): string | null {
+  if (!dims || (!dims.length && !dims.width && !dims.height)) return null;
+  if (dims.length && dims.width && dims.height) {
+    return `${dims.length} × ${dims.width} × ${dims.height} cm`;
+  }
+  const parts: string[] = [];
+  if (dims.length) parts.push(`C: ${dims.length} cm`);
+  if (dims.width) parts.push(`L: ${dims.width} cm`);
+  if (dims.height) parts.push(`A: ${dims.height} cm`);
+  return parts.join(' · ');
+}
+
+export function combineBagPackageDimensions(
+  entries: { pieceCount: number; packageDims?: PackageDimensions }[],
+): PackageDimensions {
+  if (entries.length === 0) return {};
+  const anyCustom = entries.some((e) => hasPackageDimensions(e.packageDims));
+  if (!anyCustom) return {};
+  if (entries.length === 1) {
+    return entries[0].packageDims || {};
+  }
+  let maxLen = 0;
+  let maxWid = 0;
+  let sumHei = 0;
+  let hasLen = false;
+  let hasWid = false;
+  let hasHei = false;
+  for (const e of entries) {
+    const d = e.packageDims;
+    if (d?.length) {
+      hasLen = true;
+      maxLen = Math.max(maxLen, d.length);
+    }
+    if (d?.width) {
+      hasWid = true;
+      maxWid = Math.max(maxWid, d.width);
+    }
+    if (d?.height) {
+      hasHei = true;
+      sumHei += d.height;
+    } else {
+      sumHei += Math.max(3, e.pieceCount * 3);
+    }
+  }
+  return {
+    ...(hasLen ? { length: Math.min(100, Math.max(16, Math.round(maxLen))) } : {}),
+    ...(hasWid ? { width: Math.min(100, Math.max(11, Math.round(maxWid))) } : {}),
+    ...(hasHei ? { height: Math.min(100, Math.max(1, Math.round(sumHei))) } : {}),
+  };
+}
+
 export function normalizeMeasurements(raw: unknown): PecaMeasurements {
   if (!raw || typeof raw !== 'object') return {};
   const obj = raw as Record<string, unknown>;
@@ -880,6 +1021,17 @@ export function normalizeMeasurements(raw: unknown): PecaMeasurements {
     if (typeof val === 'string') {
       const cleaned = val.trim().slice(0, SCHEMA_LIMITS.MEASUREMENT_VALUE_MAX);
       if (cleaned) out[field.key] = cleaned;
+    }
+  }
+  if (typeof obj.peso === 'string') {
+    const cleanedPeso = obj.peso.trim().slice(0, SCHEMA_LIMITS.MEASUREMENT_VALUE_MAX);
+    if (cleanedPeso) out.peso = cleanedPeso;
+  }
+  for (const dimKey of ['pacoteComp', 'pacoteLarg', 'pacoteAlt'] as const) {
+    const val = obj[dimKey];
+    if (typeof val === 'string') {
+      const cleanedDim = val.trim().slice(0, SCHEMA_LIMITS.MEASUREMENT_VALUE_MAX);
+      if (cleanedDim) out[dimKey] = cleanedDim;
     }
   }
   if (typeof obj.nota === 'string') {
@@ -910,10 +1062,18 @@ export function formatMeasurementsLine(raw?: PecaMeasurements): string {
   const norm = normalizeMeasurements(raw);
   const entries = getMeasurementEntries(norm);
   const parts = entries.map((e) => `${e.label}: ${e.value}`);
-  if (parts.length === 0 && !norm.nota) return '';
+  const weightDisplay = formatWeightDisplay(norm.peso);
+  const weightLine = weightDisplay ? `\nPeso aproximado: ${weightDisplay}` : '';
+  const dimsLabel = formatPackageDimensionsLabel({
+    length: parseDimensionCm(norm.pacoteComp) ?? undefined,
+    width: parseDimensionCm(norm.pacoteLarg) ?? undefined,
+    height: parseDimensionCm(norm.pacoteAlt) ?? undefined,
+  });
+  const dimsLine = dimsLabel ? `\nPacote (C×L×A): ${dimsLabel}` : '';
+  if (parts.length === 0 && !norm.nota && !weightLine && !dimsLine) return '';
   const line = parts.length > 0 ? `\nMedidas (cm): ${parts.join(' · ')}` : '';
   const noteLine = norm.nota ? `\nObs. medidas: ${norm.nota}` : '';
-  return `${line}${noteLine}`;
+  return `${line}${noteLine}${weightLine}${dimsLine}`;
 }
 
 export function getPecaAvailability(item: Peca) {
@@ -1072,7 +1232,7 @@ export function buildPecaWhatsAppMessage(
   const generalDesc = item.desc?.trim() ? `\nDescrição: ${item.desc.trim()}` : '';
   const measuresText = formatMeasurementsLine(item.measurements);
   const confirmedLine =
-    options?.confirmedMeasurements && measuresText
+    options?.confirmedMeasurements && hasMeasurements(item.measurements)
       ? '\n✅ Conferi as medidas em cm antes de reservar.'
       : '';
   const cleanStoreName = options?.storeName?.trim() || '';

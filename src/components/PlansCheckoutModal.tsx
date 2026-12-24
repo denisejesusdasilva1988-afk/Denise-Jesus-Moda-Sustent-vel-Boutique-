@@ -54,7 +54,7 @@ const SITE_OPTIONS: CheckoutOption[] = [
   {
     id: 'site-mensal',
     title: 'Site Inteligente para Lojista',
-    priceLabel: 'R$ 39,90 / mês',
+    priceLabel: 'R$ 29,90 / mês',
     subtitle:
       'Vitrine profissional editável, link próprio, medidas em cm (incluindo braço), grade de tamanhos, resumo de estoque, agenda e pedidos no WhatsApp.',
     badge: 'Plano principal',
@@ -259,7 +259,7 @@ export const PlansCheckoutModal: React.FC<PlansCheckoutModalProps> = ({
             }`}
           >
             <Store className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Site R$ 39,90/mês</span>
+            <span>Site R$ 29,90/mês</span>
           </button>
           <button
             type="button"

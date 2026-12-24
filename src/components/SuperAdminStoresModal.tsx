@@ -771,7 +771,7 @@ export const SuperAdminStoresModal: React.FC<SuperAdminStoresModalProps> = ({
                           htmlFor="saas-link-site"
                           className="block text-xs font-bold text-oliva-escuro"
                         >
-                          Link Site Mensal (R$ 39,90/mês)
+                          Link Site Mensal (R$ 29,90/mês)
                         </label>
                         <input
                           id="saas-link-site"
