@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Gift,
   Image as ImageIcon,
@@ -70,20 +70,50 @@ export const BagDrawer: React.FC<BagDrawerProps> = ({
 }) => {
   const [isSharingPhotos, setIsSharingPhotos] = useState(false);
   const [cepInput, setCepInput] = useState('');
+  const [weightInput, setWeightInput] = useState('0,35');
+  const [lengthInput, setLengthInput] = useState('25');
+  const [widthInput, setWidthInput] = useState('20');
+  const [heightInput, setHeightInput] = useState('5');
+  const [userEditedPkg, setUserEditedPkg] = useState(false);
   const [isCalcShipping, setIsCalcShipping] = useState(false);
   const [shippingQuotes, setShippingQuotes] = useState<ShippingQuote[]>([]);
   const [selectedQuoteId, setSelectedQuoteId] = useState<string | null>(null);
   const [shippingError, setShippingError] = useState<string | null>(null);
   const [quotedCep, setQuotedCep] = useState<string | null>(null);
 
-  if (!isOpen) return null;
-
   const totalPieces = items.reduce((acc, entry) => acc + entry.pieceCount, 0);
   const totalWeightKg = Number(
     items.reduce((acc, entry) => acc + entry.weightKg, 0).toFixed(2),
   );
   const bagPackageDims = combineBagPackageDimensions(items);
-  const bagDimsLabel = formatPackageDimensionsLabel(bagPackageDims);
+
+  useEffect(() => {
+    if (!isOpen || userEditedPkg) return;
+    if (totalPieces > 0) {
+      setWeightInput(String(totalWeightKg).replace('.', ','));
+      if (bagPackageDims.length) setLengthInput(String(bagPackageDims.length));
+      if (bagPackageDims.width) setWidthInput(String(bagPackageDims.width));
+      if (bagPackageDims.height) setHeightInput(String(bagPackageDims.height));
+    }
+  }, [isOpen, totalPieces, totalWeightKg, bagPackageDims.length, bagPackageDims.width, bagPackageDims.height, userEditedPkg]);
+
+  if (!isOpen) return null;
+
+  const parseBrNum = (raw: string): number | undefined => {
+    const cleaned = raw.trim().replace(',', '.');
+    if (!cleaned) return undefined;
+    const n = Number.parseFloat(cleaned);
+    return Number.isFinite(n) && n > 0 ? n : undefined;
+  };
+  const effectiveWeightKg = parseBrNum(weightInput) ?? (totalPieces > 0 ? totalWeightKg : 0.35);
+  const effectiveLengthCm = parseBrNum(lengthInput) ?? bagPackageDims.length;
+  const effectiveWidthCm = parseBrNum(widthInput) ?? bagPackageDims.width;
+  const effectiveHeightCm = parseBrNum(heightInput) ?? bagPackageDims.height;
+  const bagDimsLabel = formatPackageDimensionsLabel({
+    length: effectiveLengthCm,
+    width: effectiveWidthCm,
+    height: effectiveHeightCm,
+  });
   const remainingForGift = Math.max(0, 4 - totalPieces);
   const giftEarned = totalPieces >= 4;
 
@@ -161,10 +191,10 @@ export const BagDrawer: React.FC<BagDrawerProps> = ({
       const result = await calculateSuperFrete({
         cepDestino: digits,
         pieceCount: Math.max(1, totalPieces),
-        weightKg: totalPieces > 0 ? totalWeightKg : undefined,
-        lengthCm: totalPieces > 0 ? bagPackageDims.length : undefined,
-        widthCm: totalPieces > 0 ? bagPackageDims.width : undefined,
-        heightCm: totalPieces > 0 ? bagPackageDims.height : undefined,
+        weightKg: effectiveWeightKg,
+        lengthCm: effectiveLengthCm,
+        widthCm: effectiveWidthCm,
+        heightCm: effectiveHeightCm,
         originCep,
         proxyUrl,
         isFlagship,
@@ -334,34 +364,110 @@ export const BagDrawer: React.FC<BagDrawerProps> = ({
             </p>
             <p className="text-[11px] text-[#666B62]">
               {totalPieces > 0
-                ? `Cálculo para ${totalPieces} ${totalPieces === 1 ? 'item' : 'itens'} · peso aprox. ${formatKgLabel(totalWeightKg)}${bagDimsLabel ? ` · pacote ${bagDimsLabel}` : ''}${originCep ? ` saindo de ${formatCep(originCep)}` : ''}.`
-                : `Simulação rápida para 1 peça (350 g)${originCep ? ` saindo de ${formatCep(originCep)}` : ''}.`}
+                ? `${totalPieces} ${totalPieces === 1 ? 'item' : 'itens'} · aprox. ${formatKgLabel(effectiveWeightKg)}${bagDimsLabel ? ` · ${bagDimsLabel}` : ''}${originCep ? ` saindo de ${formatCep(originCep)}` : ''}.`
+                : `Simule peso, medidas e CEP${originCep ? ` saindo de ${formatCep(originCep)}` : ''}.`}
             </p>
-            <form onSubmit={(e) => void handleCalculateShipping(e)} className="flex gap-2">
-              <input
-                type="text"
-                inputMode="numeric"
-                value={cepInput}
-                onChange={(e) => setCepInput(formatCep(e.target.value))}
-                placeholder="00000-000"
-                maxLength={9}
-                aria-label="Digite seu CEP para calcular frete"
-                className="flex-1 min-w-0 px-3 py-2 rounded-lg border border-[#D8CEBB] bg-linho text-xs text-texto focus:outline-none focus:border-oliva"
-              />
-              <button
-                type="submit"
-                disabled={isCalcShipping}
-                className="px-3.5 py-2 rounded-lg bg-oliva text-white text-xs font-bold hover:bg-oliva-escuro transition-colors disabled:opacity-60 cursor-pointer shrink-0 inline-flex items-center gap-1.5"
-              >
-                {isCalcShipping ? (
-                  <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                    <span>Buscando</span>
-                  </>
-                ) : (
-                  <span>Calcular</span>
-                )}
-              </button>
+            <form onSubmit={(e) => void handleCalculateShipping(e)} className="space-y-2">
+              <div className="grid grid-cols-4 gap-1.5">
+                <div>
+                  <label htmlFor="bag-peso" className="block text-[10px] font-semibold text-[#5E635A] mb-0.5">
+                    Peso (kg)
+                  </label>
+                  <input
+                    id="bag-peso"
+                    type="text"
+                    inputMode="decimal"
+                    value={weightInput}
+                    onChange={(e) => {
+                      setUserEditedPkg(true);
+                      setWeightInput(e.target.value.replace(/[^0-9.,]/g, ''));
+                    }}
+                    placeholder="0,35"
+                    maxLength={6}
+                    className="w-full px-2 py-1.5 rounded-lg border border-[#D8CEBB] bg-linho text-xs text-texto tabular-nums focus:outline-none focus:border-oliva"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="bag-comp" className="block text-[10px] font-semibold text-[#5E635A] mb-0.5">
+                    Comp.
+                  </label>
+                  <input
+                    id="bag-comp"
+                    type="text"
+                    inputMode="numeric"
+                    value={lengthInput}
+                    onChange={(e) => {
+                      setUserEditedPkg(true);
+                      setLengthInput(e.target.value.replace(/[^0-9.,]/g, ''));
+                    }}
+                    placeholder="25"
+                    maxLength={4}
+                    className="w-full px-2 py-1.5 rounded-lg border border-[#D8CEBB] bg-linho text-xs text-texto tabular-nums focus:outline-none focus:border-oliva"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="bag-larg" className="block text-[10px] font-semibold text-[#5E635A] mb-0.5">
+                    Larg.
+                  </label>
+                  <input
+                    id="bag-larg"
+                    type="text"
+                    inputMode="numeric"
+                    value={widthInput}
+                    onChange={(e) => {
+                      setUserEditedPkg(true);
+                      setWidthInput(e.target.value.replace(/[^0-9.,]/g, ''));
+                    }}
+                    placeholder="20"
+                    maxLength={4}
+                    className="w-full px-2 py-1.5 rounded-lg border border-[#D8CEBB] bg-linho text-xs text-texto tabular-nums focus:outline-none focus:border-oliva"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="bag-alt" className="block text-[10px] font-semibold text-[#5E635A] mb-0.5">
+                    Alt.
+                  </label>
+                  <input
+                    id="bag-alt"
+                    type="text"
+                    inputMode="numeric"
+                    value={heightInput}
+                    onChange={(e) => {
+                      setUserEditedPkg(true);
+                      setHeightInput(e.target.value.replace(/[^0-9.,]/g, ''));
+                    }}
+                    placeholder="5"
+                    maxLength={4}
+                    className="w-full px-2 py-1.5 rounded-lg border border-[#D8CEBB] bg-linho text-xs text-texto tabular-nums focus:outline-none focus:border-oliva"
+                  />
+                </div>
+              </div>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={cepInput}
+                  onChange={(e) => setCepInput(formatCep(e.target.value))}
+                  placeholder="CEP destino: 00000-000"
+                  maxLength={9}
+                  aria-label="Digite seu CEP para calcular frete"
+                  className="flex-1 min-w-0 px-3 py-2 rounded-lg border border-[#D8CEBB] bg-linho text-xs text-texto tabular-nums focus:outline-none focus:border-oliva"
+                />
+                <button
+                  type="submit"
+                  disabled={isCalcShipping}
+                  className="px-3.5 py-2 rounded-lg bg-oliva text-white text-xs font-bold hover:bg-oliva-escuro transition-colors disabled:opacity-60 cursor-pointer shrink-0 inline-flex items-center gap-1.5"
+                >
+                  {isCalcShipping ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                      <span>Buscando</span>
+                    </>
+                  ) : (
+                    <span>Calcular</span>
+                  )}
+                </button>
+              </div>
             </form>
 
             {shippingError && (

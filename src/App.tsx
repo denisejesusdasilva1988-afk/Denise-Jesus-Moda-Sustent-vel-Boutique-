@@ -74,6 +74,7 @@ import { PecaFormModal } from './components/PecaFormModal';
 import { PlansCheckoutModal } from './components/PlansCheckoutModal';
 import { ProductCard } from './components/ProductCard';
 import { ProductDetailModal } from './components/ProductDetailModal';
+import { PricingMethodBanner } from './components/PricingMethodBanner';
 import { PromoBanner } from './components/PromoBanner';
 import { PushComunicadoModal } from './components/PushComunicadoModal';
 import { ShareStoreModal } from './components/ShareStoreModal';
@@ -3917,6 +3918,10 @@ export default function App() {
           onToggleSlideSold={handleQuickToggleSlideSold}
           onDeleteSlide={handleQuickDeleteSlide}
         />
+
+        {!activeLojaId && (
+          <PricingMethodBanner whatsappNumber={storeWa.number} />
+        )}
 
         {/* Featured Categories */}
         <FeaturedCategories

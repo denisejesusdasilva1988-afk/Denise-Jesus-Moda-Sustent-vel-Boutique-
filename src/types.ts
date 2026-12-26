@@ -315,19 +315,20 @@ export const DEFAULT_STOREFRONT_CONFIG: StorefrontConfig = {
   heroTitle: 'Moda Sustentável & Boutique de Seminovos',
   heroSubtitle:
     'Peças selecionadas, higienizadas e cheias de estilo com preço justo. Garanta a sua pelo WhatsApp antes que acabe.',
-  promoHighlightLeft: 'Peças Únicas a partir de R$ 10,00',
-  promoHighlightRight: 'Kit 4 Peças = Leve 1 de Brinde',
+  promoHighlightLeft: '30 Peças por R$ 150 (R$ 5 cada) · Frete Grátis',
+  promoHighlightRight: '3 Peças por R$ 10 · 100 a 200 Peças: R$ 3,33 cada',
   achadinhosEyebrow: 'Curadoria Especial · Até 15 fotos por peça',
   achadinhosTitle: 'Achadinhos Raros',
   vitrineEyebrow: 'Chegou Agora · Somente Peças Disponíveis',
   vitrineTitle: 'Novidades da Semana',
   promoBanner: {
     enabled: false,
-    badge: 'MEGA PROMOÇÃO',
-    title: 'Promoção Especial Denise Jesus Brechó',
-    subtitle: 'Garimpos exclusivos com valores promocionais por tempo limitado.',
-    buttonText: 'Aproveitar Promoção',
-    target: 'disponiveis',
+    badge: 'NOVO MÉTODO · FRETE GRÁTIS',
+    title: '30 Peças por R$ 150,00 (R$ 5 cada)',
+    subtitle:
+      'Frete grátis Correios/SuperFrete · 3 peças por R$ 10 · 1 peça de R$ 5 a R$ 20 · Lotes de 100 a 200 peças por R$ 3,33 cada.',
+    buttonText: 'Quero Aproveitar',
+    target: 'whatsapp',
     imageUrl: '',
   },
   catModaSustentavel: {
@@ -337,44 +338,44 @@ export const DEFAULT_STOREFRONT_CONFIG: StorefrontConfig = {
   },
   catBoutique: {
     title: 'Boutique',
-    subtitle: 'Seminovos selecionados com caimento impecável',
+    subtitle: 'Bolsas, acessórios e peças selecionadas (consulte preços)',
     visible: true,
   },
   catMadureira: {
     title: 'Madureira',
-    subtitle: 'Retirada gratuita aos sábados no Vezzo',
+    subtitle: 'Retirada Correios às sextas ou sábados · R. Carolina Machado, 534',
     visible: true,
   },
   catKit4: {
-    title: 'Kit 4 Peças + Brinde',
-    subtitle: 'Compre 4 peças e leve 1 peça de brinde',
+    title: '3 Peças por R$ 10',
+    subtitle: 'Frete grátis Correios ou Uber por perto',
     visible: true,
   },
   catLotes: {
-    title: 'Lotes',
-    subtitle: 'Lotes fechados e preços especiais para revenda',
+    title: 'Lotes (30 Peças)',
+    subtitle: '30 peças por R$ 150 (R$ 5 cada) · Frete grátis',
     visible: true,
   },
   catFardos: {
-    title: 'Fardos',
-    subtitle: 'Fardos fechados para sacoleiras e atacado',
+    title: '100 a 200 Peças',
+    subtitle: 'R$ 3,33 cada · SuperFrete grátis na retirada em Madureira',
     visible: true,
   },
   infoSection: {
     eyebrow: 'Envio e Retirada',
     title: 'Como Comprar, Retirar e Receber',
-    card1Title: 'Retirada em Madureira (Sábados)',
+    card1Title: 'Retirada em Madureira (Correios)',
     card1Text:
-      'Retirada gratuita aos sábados, das 10h às 13h, no estacionamento do Vezzo em Madureira (combinar antes pelo WhatsApp).',
+      'Sextas ou sábados na R. Carolina Machado, 534 — Galeria Opção Feira Shopping (Ponto Postal). CEP destino aprox. 21351-050 (confirme no ponto postal). SuperFrete (Correios) grátis para 100 a 200 peças.',
     card2Title: 'Entrega Local no Rio de Janeiro',
     card2Text:
-      'Enviamos por Moto Entrega, Uber Flash ou 99 Entrega para todo o RJ (taxa consultada na hora pelo CEP).',
+      '3 peças por R$ 10,00 com frete grátis (Correios ou Uber por perto). Origem: Santa Cruz — CEP 23510-405.',
     card3Title: 'Envio para Todo o Brasil',
     card3Text:
-      'Despachamos com frete econômico via Super Frete (Correios / transportadoras) com código de rastreio.',
-    card4Title: 'Varejo, Kits, Lotes & Fardos',
+      '30 peças por R$ 150,00 (R$ 5,00 cada) com frete grátis via Correios / SuperFrete. Demais pedidos calculam direto pelo CEP.',
+    card4Title: 'Peças Avulsas, Bolsas & Atacado',
     card4Text:
-      'Compre peças avulsas, monte seu Kit 4 Peças + Brinde ou consulte condições especiais de lotes e fardos no atacado.',
+      '1 peça de R$ 5,00 a R$ 20,00 · Bolsas e acessórios (consultar preços) · 100 a 200 peças por R$ 3,33 cada (consultar entregas).',
   },
   fixedStore: {
     enabled: true,
