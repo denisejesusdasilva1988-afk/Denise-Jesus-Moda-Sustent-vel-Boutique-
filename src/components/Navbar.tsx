@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Bell, BellRing, Lock, LogOut, ShoppingBag, Store, Unlock } from 'lucide-react';
+import { Bell, BellRing, Lock, LogOut, RefreshCw, ShoppingBag, Store, Unlock } from 'lucide-react';
 import { STORE_INFO } from '../types';
 
 interface NavbarProps {
@@ -12,12 +12,14 @@ interface NavbarProps {
   isAuthLoading: boolean;
   bagCount: number;
   isPushActive?: boolean;
+  isUpdatingApp?: boolean;
   onToggleAdmin: () => void;
   onSignOut?: () => void;
   onOpenBag: () => void;
   onSelectLotes: () => void;
   onSelectFardos: () => void;
   onClickBell?: () => void;
+  onUpdateApp?: () => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -30,12 +32,14 @@ export const Navbar: React.FC<NavbarProps> = ({
   isAuthLoading,
   bagCount,
   isPushActive = false,
+  isUpdatingApp = false,
   onToggleAdmin,
   onSignOut,
   onOpenBag,
   onSelectLotes,
   onSelectFardos,
   onClickBell,
+  onUpdateApp,
 }) => {
   const [logoError, setLogoError] = useState(false);
   const appIconSrc = `${import.meta.env.BASE_URL || './'}compras-pdv-192.png`;
@@ -129,6 +133,22 @@ export const Navbar: React.FC<NavbarProps> = ({
 
         {/* Zone 3: Push bell + bag indicator + admin action + sign out */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          {onUpdateApp && (
+            <button
+              type="button"
+              onClick={onUpdateApp}
+              disabled={isUpdatingApp}
+              aria-label="Atualizar aplicativo para a versão mais recente"
+              title="Atualizar Aplicativo"
+              className="inline-flex items-center justify-center p-2 rounded-lg border border-[#E2D9C8] bg-linho text-oliva hover:bg-[#EAE2D3] transition-colors shrink-0 cursor-pointer disabled:opacity-60"
+            >
+              <RefreshCw
+                className={`w-4 h-4 ${isUpdatingApp ? 'animate-spin' : ''}`}
+                aria-hidden="true"
+              />
+            </button>
+          )}
+
           {onClickBell && (
             <button
               type="button"

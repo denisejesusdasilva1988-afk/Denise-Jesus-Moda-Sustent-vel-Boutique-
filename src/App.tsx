@@ -666,6 +666,7 @@ export default function App() {
 
   const [quotaExceeded, setQuotaExceeded] = useState(false);
   const [isRefreshingCatalog, setIsRefreshingCatalog] = useState(false);
+  const [isUpdatingApp, setIsUpdatingApp] = useState(false);
   const [fatalError, setFatalError] = useState<Error | null>(null);
 
   const [pdvConfig, setPdvConfig] = useState<PdvConfig>(DEFAULT_PDV_CONFIG);
@@ -3356,6 +3357,38 @@ export default function App() {
     }
   };
 
+  const handleUpdateApp = async () => {
+    if (isUpdatingApp) return;
+    setIsUpdatingApp(true);
+    showToast('success', 'Buscando a versão mais recente do aplicativo...');
+    try {
+      if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+        const registrations = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(
+          registrations.map(async (reg) => {
+            try {
+              await reg.update();
+              if (reg.waiting) {
+                reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+              }
+            } catch {
+              // Ignore individual SW update failures
+            }
+          }),
+        );
+      }
+      if (typeof window !== 'undefined' && 'caches' in window) {
+        const keys = await window.caches.keys();
+        await Promise.all(keys.map((key) => window.caches.delete(key)));
+      }
+    } catch {
+      // Proceed to reload even if cache cleanup is unavailable
+    }
+    window.setTimeout(() => {
+      window.location.reload();
+    }, 350);
+  };
+
   const storeWa = resolveStoreWhatsApp(storefront);
   const activeBrandName = (storefront.brandName || STORE_INFO.brandName).trim();
   const isDeniseBrand = activeBrandName.toLowerCase().includes('denise');
@@ -3630,11 +3663,13 @@ export default function App() {
         isAuthLoading={isAuthLoading}
         bagCount={bagTotalPieces}
         isPushActive={isPushActive}
+        isUpdatingApp={isUpdatingApp}
         onToggleAdmin={handleToggleAdmin}
         onSignOut={() => void handleSignOutAndOpenLogin()}
         onOpenBag={() => setIsBagOpen(true)}
         onSelectLotes={() => handleSelectFeaturedCategory('lotes')}
         onSelectFardos={() => handleSelectFeaturedCategory('fardos')}
+        onUpdateApp={() => void handleUpdateApp()}
         onClickBell={() => {
           const el = document.getElementById('comunidade-vip');
           if (el) {
@@ -3874,6 +3909,19 @@ export default function App() {
                     aria-hidden="true"
                   />
                   <span>{isRefreshingCatalog ? 'Atualizando...' : 'Atualizar'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void handleUpdateApp()}
+                  disabled={isUpdatingApp}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-dourado bg-linho text-oliva-escuro text-xs font-semibold hover:bg-[#EAE2D3] transition-colors disabled:opacity-60 cursor-pointer"
+                >
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 text-oliva ${isUpdatingApp ? 'animate-spin' : ''}`}
+                    aria-hidden="true"
+                  />
+                  <span>{isUpdatingApp ? 'Atualizando App...' : 'Atualizar App'}</span>
                 </button>
 
                 <button
@@ -4289,6 +4337,15 @@ export default function App() {
           >
             <Share2 className="w-3 h-3" aria-hidden="true" />
             <span>Compartilhar Loja</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleUpdateApp()}
+            disabled={isUpdatingApp}
+            className="font-semibold text-oliva hover:underline cursor-pointer inline-flex items-center gap-1 disabled:opacity-60"
+          >
+            <RefreshCw className={`w-3 h-3 ${isUpdatingApp ? 'animate-spin' : ''}`} aria-hidden="true" />
+            <span>{isUpdatingApp ? 'Atualizando App...' : 'Atualizar Aplicativo'}</span>
           </button>
           <button
             type="button"
